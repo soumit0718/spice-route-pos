@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Spice Route POS</title>
-<meta name="claude:search" content="A restaurant point-of-sale app with separate owner and outlet logins. Outlet managers bill at the counter or tables, print GST bills and kitchen order tickets, and keep working offline while bills sync to the cloud. The owner console manages outlets, registers devices with pairing codes, edits one central menu, and shows sales reports across all outlets. Set up for the client Karak Chaa.">
+<meta name="claude:search" content="A restaurant point-of-sale app with separate admin and store logins. Store managers bill at the counter or tables, print GST bills and kitchen order tickets, and keep working offline while bills sync to the cloud. The admin console manages stores, registers devices with pairing codes, edits one central menu, and shows sales reports across all stores. Set up for the client Karak Chaa.">
 <meta name="theme-color" content="#c8302a">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
@@ -53,7 +53,7 @@ input[type=color]{padding:4px;width:64px}
   <div class="lcard">
     <h1>Spice Route <span>POS</span></h1>
     <p class="mut" id="lClient" style="margin:6px 0 0">Order and billing for restaurants</p>
-    <div class="ltabs" role="tablist"><button role="tab" id="tabOwner" data-act="ltab" data-t="owner">Owner</button><button role="tab" id="tabOutlet" data-act="ltab" data-t="outlet">Outlet</button></div>
+    <div class="ltabs" role="tablist"><button role="tab" id="tabOwner" data-act="ltab" data-t="owner">Admin</button><button role="tab" id="tabOutlet" data-act="ltab" data-t="outlet">Store</button></div>
     <div id="lBody"></div>
     <p class="sm mut lfoot" id="lNet"></p>
   </div>
@@ -217,7 +217,7 @@ table.bills{width:100%;border-collapse:collapse;font-size:14px}
 </main>
 
 <main class="one" id="v-today" hidden>
-  <div class="bar"><h2>Today at this outlet</h2><button data-act="syncNow">Sync now</button><button class="pri" data-act="dayEnd">Print day-end report</button></div>
+  <div class="bar"><h2>Today at this store</h2><button data-act="syncNow">Sync now</button><button class="pri" data-act="dayEnd">Print day-end report</button></div>
   <div id="todayBody"></div>
 </main>
 
@@ -227,14 +227,14 @@ table.bills{width:100%;border-collapse:collapse;font-size:14px}
 </main>
 
 <main class="one" id="v-outlets" hidden>
-  <div class="bar"><h2>Outlets</h2><button class="pri" data-act="newOutlet">Add outlet</button></div>
+  <div class="bar"><h2>Stores</h2><button class="pri" data-act="newOutlet">Add store</button></div>
   <div id="outletsBody"><div class="empty">Loading…</div></div>
 </main>
 
 <main class="one" id="v-omenu" hidden>
   <div class="bar"><h2>Menu</h2><button class="pri" data-act="newItem">Add item</button><button data-act="expMenu">Export</button><button data-act="impMenu">Import</button><input type="file" id="impMenuF" accept=".json,application/json" hidden></div>
   <div class="bar"><input id="mSearch" type="search" placeholder="Search items" aria-label="Search items"></div>
-  <p class="sm mut">One menu for every outlet. Changes reach the devices on their next sync, usually within a minute.</p>
+  <p class="sm mut">One menu for every store. Changes reach the devices on their next sync, usually within a minute.</p>
   <div id="menuBody"><div class="empty">Loading…</div></div>
 </main>
 
@@ -254,7 +254,7 @@ table.bills{width:100%;border-collapse:collapse;font-size:14px}
       <div class="fld"><label for="oName">Business name (printed at the top of bills)</label><input id="oName" maxlength="40"></div>
       <div class="fld"><label for="oFooter">Bill footer</label><input id="oFooter" maxlength="60"></div>
     </div>
-    <div class="box"><h3>Outlet manager rules</h3>
+    <div class="box"><h3>Store manager rules</h3>
       <div class="fld"><label for="oDisc">Largest discount a manager can give (%)</label><input id="oDisc" type="number" min="0" max="100"></div>
       <label class="chk"><input type="checkbox" id="oCancel"> Managers can cancel bills (with a reason)</label>
       <p class="sm mut">You can always cancel bills from Reports.</p>
@@ -413,7 +413,7 @@ async function sync(manual){
       const {data,error}=await sb.rpc('device_sync',{p_token:S.device.token,p_orders:pend});
       if(error)throw error;
       const saved=new Set(data.saved||[]);S.orders.forEach(o=>{if(saved.has(o.inv))o.sy=1});
-      (data.cancelled||[]).forEach(inv=>{const o=S.orders.find(x=>x.inv===inv);if(o&&o.st!=='cancelled'){o.st='cancelled';o.reason=o.reason||'Cancelled by owner';o.sy=1}});
+      (data.cancelled||[]).forEach(inv=>{const o=S.orders.find(x=>x.inv===inv);if(o&&o.st!=='cancelled'){o.st='cancelled';o.reason=o.reason||'Cancelled by admin';o.sy=1}});
       applyServer(data);
       S.lastSync=Date.now();S.syncErr='';save();
       if(!S.orders.some(o=>!o.sy))break;
@@ -433,7 +433,7 @@ function applyServer(data){
   if(JSON.stringify([OS().indoor,OS().terrace])!==before||!S.tables.length)buildTables();
   if(ui.role==='outlet')renderHeader();
 }
-function deviceRevoked(){S.device=null;S.pinHash=null;save();ui.role=null;closeModal();render();toast('This device was deactivated by the owner. Register it again with a new code.')}
+function deviceRevoked(){S.device=null;S.pinHash=null;save();ui.role=null;closeModal();render();toast('This device was deactivated by the admin. Register it again with a new code.')}
 function pendingCount(){return S.orders.filter(o=>!o.sy).length}
 function renderSync(){const el=$('syncChip');if(!el)return;const p=pendingCount();
   let cls='',txt;
@@ -450,7 +450,7 @@ function chips(scope){return['All',...cats(liveMenu())].map(c=>'<button data-act
 function menu(scope,qm){
   const f=ui[scope],s=f.s.trim().toLowerCase();
   const list=liveMenu().filter(it=>(f.cat==='All'||it.cat===f.cat)&&(!s||(it.name+' '+it.cat).toLowerCase().includes(s)));
-  if(!list.length)return'<div class="empty">'+(s?'No dishes match “'+esc(f.s)+'”.':'No items on sale yet. The owner adds items in Menu.')+'</div>';
+  if(!list.length)return'<div class="empty">'+(s?'No dishes match “'+esc(f.s)+'”.':'No items on sale yet. The admin adds items in Menu.')+'</div>';
   return list.map(it=>{const q=qm[it.id]||0,id=esc(it.id);
     const ctl=q?'<div class="qty"><button data-act="dec" data-scope="'+scope+'" data-id="'+id+'" aria-label="Remove one '+esc(it.name)+'">−</button><span>'+q+'</span><button data-act="inc" data-scope="'+scope+'" data-id="'+id+'" aria-label="Add one '+esc(it.name)+'">+</button></div>':'<button class="add" data-act="inc" data-scope="'+scope+'" data-id="'+id+'">Add</button>';
     return'<div class="item"><div class="pic" style="background:'+tint(it.cat)+'">'+pic(it)+'</div><div class="info"><div class="nm"><span class="dot '+(it.veg?'v':'n')+'" title="'+(it.veg?'Veg':'Non-veg')+'"></span>'+esc(it.name)+'</div><div class="row"><span class="pr">'+inr(it.p)+'</span>'+ctl+'</div></div></div>'}).join('');
@@ -461,7 +461,7 @@ function discHTML(key,d){const mx=+CS().discMax||0;if(!mx)return'';return'<div c
 
 /* ================= counter ================= */
 function renderQSR(){
-  if(!S.cache.outlet){$('qMenu').innerHTML='<div class="empty">Waiting for the first sync to download this outlet’s menu. Check the internet connection, then tap “Sync now” in Today.</div>';$('cart').innerHTML='';$('qChips').innerHTML='';return}
+  if(!S.cache.outlet){$('qMenu').innerHTML='<div class="empty">Waiting for the first sync to download this store’s menu. Check the internet connection, then tap “Sync now” in Today.</div>';$('cart').innerHTML='';$('qChips').innerHTML='';return}
   $('qChips').innerHTML=chips('q');$('qMenu').innerHTML=menu('q',S.cart);
   const ls=lines(S.cart),n=cnt(S.cart),sub=ls.reduce((a,l)=>a+l.p*l.q,0);ui.qd=clampDisc(ui.qd,sub);const c=calc(ls,{disc:ui.qd});roll();
   const opt=(k,v)=>'<button data-act="opt" data-k="'+k+'" data-v="'+v+'" aria-pressed="'+(S[k]===v)+'">'+v+'</button>';
@@ -501,7 +501,7 @@ function renderFD(){
     if(t.status==='free')sub='Ready';
     else if(t.status==='reserved'){const b=S.bookings.find(x=>x.id===t.bk);sub=b?esc(b.time)+' · '+esc(b.name):'Reserved'}
     else{const mins=Math.max(0,Math.round((Date.now()-t.since)/MIN));sub=t.guests+' guests · '+mins+' min';if(t.rounds.length)sub+='<br>'+inr(calc(lines(merge(t.rounds))).tot)}
-    return'<button class="tbl" style="--c:'+st.c+'" data-act="sel" data-id="'+t.id+'" aria-pressed="'+(ui.sel===t.id)+'"><span class="tn"><b>'+t.id+'</b><span class="tag">'+(st.s||st.l)+'</span></span><small>'+sub+'</small></button>'}).join('')+'</div>').join('')||'<div class="empty">No tables set up for this outlet.</div>';
+    return'<button class="tbl" style="--c:'+st.c+'" data-act="sel" data-id="'+t.id+'" aria-pressed="'+(ui.sel===t.id)+'"><span class="tn"><b>'+t.id+'</b><span class="tag">'+(st.s||st.l)+'</span></span><small>'+sub+'</small></button>'}).join('')+'</div>').join('')||'<div class="empty">No tables set up for this store.</div>';
   const bks=S.bookings.filter(b=>b.status==='reserved').sort((a,b)=>a.time.localeCompare(b.time));
   $('bkList').innerHTML=bks.map(b=>'<li><span class="tm">'+esc(b.time)+'</span><span class="who"><b>'+esc(b.name)+'</b><br><span class="sm mut">'+b.pax+' guests · '+esc(b.phone||'no phone')+' · '+(b.table?'Table '+esc(b.table):'No table yet')+'</span></span><span class="acts">'+(b.table?'<button class="pri" data-act="seatBk" data-id="'+b.id+'">Seat</button>':'<button data-act="assignBk" data-id="'+b.id+'">Assign</button>')+'<button data-act="cancelBk" data-id="'+b.id+'">Cancel</button></span></li>').join('')||'<li class="mut">No upcoming bookings.</li>';
   renderTP();
@@ -550,7 +550,7 @@ function dayEndTk(d){const all=dayOrders(d),paid=all.filter(o=>o.st==='paid'),ca
   const row=(k,v)=>'<tr><td>'+esc(k)+'</td><td class="r">'+esc(v)+'</td></tr>';
   return'<div class="tk b">'+head()+'<div class="ban">DAY-END REPORT</div><table>'+row('Date',d.split('-').reverse().join('/'))+row('Printed',hm(Date.now()))+row('Manager',ui.mgr||'')+row('Bills',String(paid.length))+(paid.length?row('From',paid[paid.length-1].inv)+row('To',paid[0].inv):'')+'</table><hr><table>'+row('Gross (before disc.)',sum(o=>o.c.sub).toFixed(2))+row('Discounts','-'+sum(o=>o.c.disc).toFixed(2))+row('Service charge',sum(o=>o.c.sc).toFixed(2))+row('CGST',sum(o=>o.c.cg).toFixed(2))+row('SGST',sum(o=>o.c.sg).toFixed(2))+row('Round off',sum(o=>o.c.ro).toFixed(2))+'<tr class="gt"><td>NET SALES</td><td class="r">'+inr(sum(o=>o.c.tot),2)+'</td></tr></table><hr><table>'+Object.entries(pay).map(([k,v])=>row(k,v.toFixed(2))).join('')+'</table><hr><table>'+row('Cancelled bills',String(can.length))+row('Cancelled value',can.reduce((s,o)=>s+o.c.tot,0).toFixed(2))+row('Not yet synced',String(all.filter(o=>!o.sy).length))+'</table><hr><div class="c">Signature: ____________</div></div>'}
 
-/* ================= owner console ================= */
+/* ================= admin console ================= */
 const O={user:null,client:null,outlets:[],devices:[],menu:[],rep:null,bills:[]};
 async function q(p){const {data,error}=await p;if(error)throw error;return data}
 async function ownerLoad(){
@@ -568,8 +568,8 @@ async function renderDash(){
   try{const r=await q(sb.rpc('report_summary',{p_from:today(),p_to:today(),p_outlet:null}));
     const by=Object.fromEntries((r.by_outlet||[]).map(x=>[x.id,x]));
     const mx=Math.max(1,...(r.by_outlet||[]).map(x=>+x.net));
-    $('dashBody').innerHTML='<div class="kpis"><div class="kpi main"><span class="lbl">Net sales, all outlets</span><b>'+inr(r.net)+'</b></div><div class="kpi"><span class="lbl">Bills</span><b>'+r.bills+'</b></div><div class="kpi"><span class="lbl">Average bill</span><b>'+inr(r.bills?r.net/r.bills:0)+'</b></div><div class="kpi"><span class="lbl">Outlets</span><b>'+O.outlets.filter(o=>o.active).length+'</b></div><div class="kpi"><span class="lbl">Cancelled</span><b>'+r.cancelled+' · '+inr(r.cancelled_amt)+'</b></div></div>'+
-    (O.outlets.length?'<div class="cols"><div class="box"><h3>Sales by outlet</h3>'+(r.by_outlet||[]).map(x=>'<div class="hb"><span>'+esc(x.code)+' · '+esc(x.city||x.name)+'</span><i style="width:'+(x.net/mx*100)+'%"></i><b>'+inr(x.net)+' · '+x.bills+'</b></div>').join('')+'</div><div class="box"><h3>Outlet devices</h3><ul class="cl health">'+O.outlets.filter(o=>o.active).map(o=>{const h=devHealth(o.id);return'<li><span><b>'+esc(o.code)+'</b> · '+esc(o.name)+'</span><span class="st '+h.cls+'">'+esc(h.t)+'</span><b>'+inr((by[o.id]||{}).net)+'</b></li>'}).join('')+'</ul></div></div>':'<div class="box"><h3>Start here</h3><p>Add your first outlet, then register its device with a pairing code.</p><button class="pri" data-act="goOutlets">Go to Outlets</button></div>');
+    $('dashBody').innerHTML='<div class="kpis"><div class="kpi main"><span class="lbl">Net sales, all stores</span><b>'+inr(r.net)+'</b></div><div class="kpi"><span class="lbl">Bills</span><b>'+r.bills+'</b></div><div class="kpi"><span class="lbl">Average bill</span><b>'+inr(r.bills?r.net/r.bills:0)+'</b></div><div class="kpi"><span class="lbl">Stores</span><b>'+O.outlets.filter(o=>o.active).length+'</b></div><div class="kpi"><span class="lbl">Cancelled</span><b>'+r.cancelled+' · '+inr(r.cancelled_amt)+'</b></div></div>'+
+    (O.outlets.length?'<div class="cols"><div class="box"><h3>Sales by store</h3>'+(r.by_outlet||[]).map(x=>'<div class="hb"><span>'+esc(x.code)+' · '+esc(x.city||x.name)+'</span><i style="width:'+(x.net/mx*100)+'%"></i><b>'+inr(x.net)+' · '+x.bills+'</b></div>').join('')+'</div><div class="box"><h3>Store devices</h3><ul class="cl health">'+O.outlets.filter(o=>o.active).map(o=>{const h=devHealth(o.id);return'<li><span><b>'+esc(o.code)+'</b> · '+esc(o.name)+'</span><span class="st '+h.cls+'">'+esc(h.t)+'</span><b>'+inr((by[o.id]||{}).net)+'</b></li>'}).join('')+'</ul></div></div>':'<div class="box"><h3>Start here</h3><p>Add your first store, then register its device with a pairing code.</p><button class="pri" data-act="goOutlets">Go to Stores</button></div>');
   }catch(e){$('dashBody').innerHTML='<div class="empty">Could not load: '+esc(errMsg(e))+'</div>'}
 }
 function renderOutlets(){
@@ -577,22 +577,22 @@ function renderOutlets(){
     return'<div class="oc'+(o.active?'':' off')+'"><div class="oh"><div><b>'+esc(o.code)+'</b>'+esc(o.name)+'<br><span class="sm mut">'+esc([o.city,o.state].filter(Boolean).join(', ')||'No city')+' · GSTIN '+esc(o.gstin||'—')+'</span></div><span class="st'+(o.active?'':' c')+'">'+(o.active?'Active':'Inactive')+'</span></div>'+
     '<div class="sm">Manager: <b>'+esc(o.manager_name||'—')+'</b> · PIN '+(o.manager_pin_hash?'set':'<b style="color:#a3231e">not set</b>')+' · GST '+(s.gst??5)+'% · '+(s.fd?((+s.indoor||0)+(+s.terrace||0))+' tables':'counter only')+'</div>'+
     (ds.length?ds.map(d=>'<div class="dv"><span>'+esc(d.name)+' <span class="sm mut">· seen '+ago(d.last_seen)+'</span></span><button data-act="devToggle" data-id="'+d.id+'" class="'+(d.active?'dng':'')+'">'+(d.active?'Deactivate':'Activate')+'</button></div>').join(''):'<div class="sm mut">No device registered yet.</div>')+
-    '<div class="btns"><button class="pri" data-act="pairCode" data-id="'+o.id+'">Register device</button><button data-act="editOutlet" data-id="'+o.id+'">Edit</button><button data-act="outToggle" data-id="'+o.id+'">'+(o.active?'Deactivate outlet':'Activate outlet')+'</button></div></div>'}).join('')+'</div>':'<div class="box"><h3>No outlets yet</h3><p>Add an outlet for each store. Each gets its own bill number prefix, GSTIN and manager PIN.</p><button class="pri" data-act="newOutlet">Add outlet</button></div>';
+    '<div class="btns"><button class="pri" data-act="pairCode" data-id="'+o.id+'">Register device</button><button data-act="editOutlet" data-id="'+o.id+'">Edit</button><button data-act="outToggle" data-id="'+o.id+'">'+(o.active?'Deactivate store':'Activate store')+'</button></div></div>'}).join('')+'</div>':'<div class="box"><h3>No stores yet</h3><p>Add a store for each location. Each gets its own bill number prefix, GSTIN and manager PIN.</p><button class="pri" data-act="newOutlet">Add store</button></div>';
 }
 function outletForm(id){const o=id?outletById(id):{code:'',name:'',address:'',city:'',state:'',gstin:'',phone:'',manager_name:'',settings:{gst:5,svcPct:0,fd:false,indoor:0,terrace:0}};const s=Object.assign({gst:5,svcPct:0,fd:false,indoor:0,terrace:0},o.settings||{});
-  openModal('<div class="sh"><h2>'+(id?'Edit '+esc(o.code):'Add outlet')+'</h2><button data-act="close">Close</button></div><form id="ofF" autocomplete="off">'+
-  '<div class="two"><div class="fld"><label for="fCode">Outlet code (bill prefix)</label><input id="fCode" required maxlength="5" style="text-transform:uppercase" value="'+esc(o.code)+'" '+(id?'disabled':'')+' placeholder="KC01"></div><div class="fld"><label for="fName">Outlet name</label><input id="fName" required maxlength="60" value="'+esc(o.name)+'" placeholder="Karak Chaa – Banjara Hills"></div></div>'+
+  openModal('<div class="sh"><h2>'+(id?'Edit '+esc(o.code):'Add store')+'</h2><button data-act="close">Close</button></div><form id="ofF" autocomplete="off">'+
+  '<div class="two"><div class="fld"><label for="fCode">Store code (bill prefix)</label><input id="fCode" required maxlength="5" style="text-transform:uppercase" value="'+esc(o.code)+'" '+(id?'disabled':'')+' placeholder="KC01"></div><div class="fld"><label for="fName">Store name</label><input id="fName" required maxlength="60" value="'+esc(o.name)+'" placeholder="Karak Chaa – Banjara Hills"></div></div>'+
   '<div class="fld"><label for="fAddr">Address</label><input id="fAddr" maxlength="160" value="'+esc(o.address)+'"></div>'+
   '<div class="two"><div class="fld"><label for="fCity">City</label><input id="fCity" maxlength="40" value="'+esc(o.city)+'"></div><div class="fld"><label for="fState">State</label><input id="fState" maxlength="40" value="'+esc(o.state)+'"></div></div>'+
   '<div class="two"><div class="fld"><label for="fGst">GSTIN</label><input id="fGst" maxlength="15" style="text-transform:uppercase" value="'+esc(o.gstin)+'"></div><div class="fld"><label for="fPhone">Phone</label><input id="fPhone" maxlength="20" inputmode="tel" value="'+esc(o.phone)+'"></div></div>'+
   '<div class="two"><div class="fld"><label for="fTax">GST %</label><input id="fTax" type="number" min="0" max="28" step="0.5" value="'+s.gst+'"></div><div class="fld"><label for="fSvc">Service charge % (tables)</label><input id="fSvc" type="number" min="0" max="20" step="0.5" value="'+s.svcPct+'"></div></div>'+
-  '<label class="chk"><input type="checkbox" id="fFd" '+(s.fd?'checked':'')+'> Table service at this outlet</label>'+
+  '<label class="chk"><input type="checkbox" id="fFd" '+(s.fd?'checked':'')+'> Table service at this store</label>'+
   '<div class="two"><div class="fld"><label for="fIn">Indoor tables</label><input id="fIn" type="number" min="0" max="60" value="'+s.indoor+'"></div><div class="fld"><label for="fTer">Terrace / outside tables</label><input id="fTer" type="number" min="0" max="60" value="'+s.terrace+'"></div></div>'+
   '<div class="two"><div class="fld"><label for="fMgr">Manager name</label><input id="fMgr" maxlength="40" value="'+esc(o.manager_name)+'"></div><div class="fld"><label for="fPin">'+(id?'New manager PIN (leave blank to keep)':'Manager PIN (4–6 digits)')+'</label><input id="fPin" type="password" inputmode="numeric" maxlength="6" '+(id?'':'required')+'></div></div>'+
-  '<button class="pri big" type="submit">Save outlet</button></form>',true);
+  '<button class="pri big" type="submit">Save store</button></form>',true);
   $('ofF').addEventListener('submit',async e=>{e.preventDefault();if(ui.busy)return;
     const code=(id?o.code:$('fCode').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,''));const pin=$('fPin').value.trim();
-    if(!code){toast('Enter an outlet code: letters and numbers, up to 5');return}
+    if(!code){toast('Enter a store code: letters and numbers, up to 5');return}
     if(pin&&!/^\d{4,6}$/.test(pin)){toast('PIN must be 4 to 6 digits');return}
     const row={name:$('fName').value.trim(),address:$('fAddr').value.trim(),city:$('fCity').value.trim(),state:$('fState').value.trim(),gstin:$('fGst').value.trim().toUpperCase(),phone:$('fPhone').value.trim(),manager_name:$('fMgr').value.trim(),
       settings:{gst:Math.min(28,Math.max(0,+$('fTax').value||0)),svcPct:Math.min(20,Math.max(0,+$('fSvc').value||0)),fd:$('fFd').checked,indoor:Math.min(60,Math.max(0,parseInt($('fIn').value)||0)),terrace:Math.min(60,Math.max(0,parseInt($('fTer').value)||0))}};
@@ -600,8 +600,8 @@ function outletForm(id){const o=id?outletById(id):{code:'',name:'',address:'',ci
       if(id)await q(sb.from('outlets').update(row).eq('id',id));
       else{const r=await q(sb.from('outlets').insert({...row,code,client_id:O.client.id}).select().single());oid=r.id}
       if(pin)await q(sb.rpc('set_manager_pin',{p_outlet:oid,p_pin:pin}));
-      await ownerLoad();closeModal();renderOutlets();toast('Outlet '+code+' saved')
-    }catch(err){toast(/duplicate|unique/i.test(errMsg(err))?'That outlet code is already used':errMsg(err))}finally{ui.busy=false}});
+      await ownerLoad();closeModal();renderOutlets();toast('Store '+code+' saved')
+    }catch(err){toast(/duplicate|unique/i.test(errMsg(err))?'That store code is already used':errMsg(err))}finally{ui.busy=false}});
 }
 function renderOMenu(){
   const s=ui.m.trim().toLowerCase();const all=O.menu.map(m=>({id:m.id,name:m.name,cat:m.cat,p:+m.price,veg:m.veg,art:m.art,a:m.color,on:m.on_sale}));
@@ -627,7 +627,7 @@ function itemForm(id){const m=id?O.menu.find(x=>x.id===id):null;const x=m?{name:
 function cleanMenu(arr){if(!Array.isArray(arr))throw 0;const seen=new Set();return arr.filter(x=>x&&typeof x.name==='string'&&isFinite(+(x.p??x.price))).map((x,i)=>{let id=String(x.id||'m'+i).replace(/[^\w-]/g,'').slice(0,20)||'m'+i;while(seen.has(id))id+='x';seen.add(id);return{id,name:x.name.slice(0,50),cat:String(x.cat||'Other').slice(0,30),p:Math.max(0,r2(+(x.p??x.price))),veg:x.veg!==false,art:ARTS[x.art]?x.art:'roll',a:okCol(x.a||x.color),on:(x.on??x.on_sale)!==false}})}
 
 function repInit(){if(!$('rFrom').value){$('rFrom').value=today();$('rTo').value=today()}
-  $('rOutlet').innerHTML='<option value="">All outlets</option>'+O.outlets.map(o=>'<option value="'+o.id+'">'+esc(o.code)+' · '+esc(o.name)+'</option>').join('')}
+  $('rOutlet').innerHTML='<option value="">All stores</option>'+O.outlets.map(o=>'<option value="'+o.id+'">'+esc(o.code)+' · '+esc(o.name)+'</option>').join('')}
 async function renderORep(){
   const from=$('rFrom').value||today(),to=$('rTo').value||from,oid=$('rOutlet').value||null;
   $('repBody').innerHTML='<div class="empty">Loading…</div>';
@@ -639,10 +639,10 @@ async function renderORep(){
     const bars=(obj,fmt)=>{const e=Object.entries(obj||{});const mx=Math.max(1,...e.map(x=>+x[1]));return e.map(([k,v])=>'<div class="hb"><span>'+esc(k)+'</span><i style="width:'+(v/mx*100)+'%"></i><b>'+(fmt?fmt(v):inr(v))+'</b></div>').join('')||'<p class="mut">No sales.</p>'};
     const outl=(r.by_outlet||[]),mxo=Math.max(1,...outl.map(x=>+x.net)),top=r.top_items||[],mxi=Math.max(1,...top.map(x=>+x.amt)),days=r.by_day||[],mxd=Math.max(1,...days.map(x=>+x.net));
     $('repBody').innerHTML='<div class="kpis"><div class="kpi main"><span class="lbl">Net sales</span><b>'+inr(r.net)+'</b></div><div class="kpi"><span class="lbl">Bills</span><b>'+r.bills+'</b></div><div class="kpi"><span class="lbl">Average bill</span><b>'+inr(r.bills?r.net/r.bills:0)+'</b></div><div class="kpi"><span class="lbl">GST collected</span><b>'+inr(r.gst,2)+'</b></div><div class="kpi"><span class="lbl">Discounts</span><b>'+inr(r.disc)+'</b></div><div class="kpi"><span class="lbl">Cancelled</span><b>'+r.cancelled+' · '+inr(r.cancelled_amt)+'</b></div></div>'+
-    '<div class="cols">'+(oid?'':'<div class="box"><h3>By outlet</h3>'+(outl.map(x=>'<div class="hb"><span>'+esc(x.code)+' · '+esc(x.city||x.name)+'</span><i style="width:'+(x.net/mxo*100)+'%"></i><b>'+inr(x.net)+' · '+x.bills+'</b></div>').join('')||'<p class="mut">No outlets.</p>')+'</div>')+
+    '<div class="cols">'+(oid?'':'<div class="box"><h3>By store</h3>'+(outl.map(x=>'<div class="hb"><span>'+esc(x.code)+' · '+esc(x.city||x.name)+'</span><i style="width:'+(x.net/mxo*100)+'%"></i><b>'+inr(x.net)+' · '+x.bills+'</b></div>').join('')||'<p class="mut">No stores.</p>')+'</div>')+
     '<div class="box"><h3>Payment split</h3>'+bars(r.by_pay)+(days.length>1?'<h3 style="margin-top:16px">By day</h3>'+days.map(x=>'<div class="hb"><span>'+esc(String(x.day).split('-').reverse().join('/'))+'</span><i style="width:'+(x.net/mxd*100)+'%"></i><b>'+inr(x.net)+'</b></div>').join(''):'')+'</div>'+
     '<div class="box"><h3>Top items</h3>'+(top.map(x=>'<div class="hb"><span>'+esc(x.name)+'</span><i style="width:'+(x.amt/mxi*100)+'%"></i><b>'+(+x.qty)+' · '+inr(x.amt)+'</b></div>').join('')||'<p class="mut">No sales.</p>')+'</div></div>'+
-    '<div class="box"><h3>Bills'+(O.bills.length>=300?' (latest 300 — export CSV for all)':' ('+O.bills.length+')')+'</h3>'+(O.bills.length?'<div class="scroll"><table class="bills"><thead><tr><th>Bill no</th><th>Outlet</th><th>Date</th><th>Order</th><th>Payment</th><th class="r">Amount</th><th>Status</th><th></th></tr></thead><tbody>'+O.bills.map(b=>'<tr class="'+(b.status==='cancelled'?'x':'')+'"><td>'+esc(b.inv)+'</td><td>'+esc(outletById(b.outlet_id).code||'')+'</td><td>'+dmy(b.billed_at)+' '+hm(b.billed_at)+'</td><td>'+(b.mode==='Table'?esc(b.table_ref):'Token '+esc(b.token)+' · '+esc(b.order_type))+'</td><td>'+esc(b.pay)+'</td><td class="r amt">'+inr(b.total)+'</td><td><span class="st'+(b.status==='cancelled'?' c':'')+'" title="'+esc(b.cancel_reason||'')+'">'+(b.status==='cancelled'?'Cancelled':'Paid')+'</span></td><td>'+(b.status==='paid'?'<button class="dng" data-act="oCancel" data-id="'+b.id+'" data-inv="'+esc(b.inv)+'">Cancel</button>':'')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="mut">No bills in this period.</p>')+'</div>';
+    '<div class="box"><h3>Bills'+(O.bills.length>=300?' (latest 300 — export CSV for all)':' ('+O.bills.length+')')+'</h3>'+(O.bills.length?'<div class="scroll"><table class="bills"><thead><tr><th>Bill no</th><th>Store</th><th>Date</th><th>Order</th><th>Payment</th><th class="r">Amount</th><th>Status</th><th></th></tr></thead><tbody>'+O.bills.map(b=>'<tr class="'+(b.status==='cancelled'?'x':'')+'"><td>'+esc(b.inv)+'</td><td>'+esc(outletById(b.outlet_id).code||'')+'</td><td>'+dmy(b.billed_at)+' '+hm(b.billed_at)+'</td><td>'+(b.mode==='Table'?esc(b.table_ref):'Token '+esc(b.token)+' · '+esc(b.order_type))+'</td><td>'+esc(b.pay)+'</td><td class="r amt">'+inr(b.total)+'</td><td><span class="st'+(b.status==='cancelled'?' c':'')+'" title="'+esc(b.cancel_reason||'')+'">'+(b.status==='cancelled'?'Cancelled':'Paid')+'</span></td><td>'+(b.status==='paid'?'<button class="dng" data-act="oCancel" data-id="'+b.id+'" data-inv="'+esc(b.inv)+'">Cancel</button>':'')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="mut">No bills in this period.</p>')+'</div>';
   }catch(e){$('repBody').innerHTML='<div class="empty">Could not load: '+esc(errMsg(e))+'</div>'}
 }
 function fillOset(){const s=CSo();$('oName').value=O.client.name||'';$('oFooter').value=s.footer;$('oDisc').value=s.discMax;$('oCancel').checked=!!s.mgrCancel;$('oEmail').textContent='Signed in as '+(O.user&&O.user.email||'')}
@@ -653,14 +653,14 @@ function renderLogin(){
   $('lNet').textContent=(sb?'':'Cannot reach the server right now. ')+(navigator.onLine?'':'You are offline. ')+'Version '+VERSION;
   let h='';
   if(t==='owner'){
-    if(!sb)h='<p>The owner console needs an internet connection. Check the connection and reload.</p>';
-    else if(O.user)h='<div class="lbox"><div class="oname"><span class="sm mut">Signed in as</span><b>'+esc(O.user.email)+'</b></div><button class="pri big" data-act="ownerGo">Open owner console</button><button class="big" data-act="ownerOut">Sign out</button></div>';
-    else h='<form class="lbox" id="ownF"><div class="fld"><label for="lEmail">Email</label><input id="lEmail" type="email" required autocomplete="username"></div><div class="fld"><label for="lPass">Password</label><input id="lPass" type="password" required autocomplete="current-password"></div><button class="pri big" type="submit">Log in</button><p class="sm mut">Owner accounts are created by Spice Route.</p></form>';
+    if(!sb)h='<p>The admin console needs an internet connection. Check the connection and reload.</p>';
+    else if(O.user)h='<div class="lbox"><div class="oname"><span class="sm mut">Signed in as</span><b>'+esc(O.user.email)+'</b></div><button class="pri big" data-act="ownerGo">Open admin console</button><button class="big" data-act="ownerOut">Sign out</button></div>';
+    else h='<form class="lbox" id="ownF"><div class="fld"><label for="lEmail">Email</label><input id="lEmail" type="email" required autocomplete="username"></div><div class="fld"><label for="lPass">Password</label><input id="lPass" type="password" required autocomplete="current-password"></div><button class="pri big" type="submit">Log in</button><p class="sm mut">Admin accounts are created by Spice Route.</p></form>';
   }else if(!S.device){
-    h='<form class="lbox" id="pairF"><p style="margin:0"><b>Register this device</b><br><span class="sm mut">The owner gets a pairing code from Outlets → Register device.</span></p><div class="fld"><label for="lCode">Pairing code</label><input id="lCode" required maxlength="8" autocomplete="off" style="text-transform:uppercase;font:700 22px Outfit,sans-serif;letter-spacing:.2em;text-align:center"></div><div class="fld"><label for="lDev">Name for this device</label><input id="lDev" maxlength="30" value="Counter device"></div><button class="pri big" type="submit">Register device</button></form>';
+    h='<form class="lbox" id="pairF"><p style="margin:0"><b>Register this device</b><br><span class="sm mut">The admin gets a pairing code from Stores → Register device.</span></p><div class="fld"><label for="lCode">Pairing code</label><input id="lCode" required maxlength="8" autocomplete="off" style="text-transform:uppercase;font:700 22px Outfit,sans-serif;letter-spacing:.2em;text-align:center"></div><div class="fld"><label for="lDev">Name for this device</label><input id="lDev" maxlength="30" value="Counter device"></div><button class="pri big" type="submit">Register device</button></form>';
   }else{
     const o=S.cache.outlet;
-    h='<form class="lbox" id="pinF2"><div class="oname"><span class="sm mut">'+esc((S.cache.client&&S.cache.client.name)||'Outlet')+'</span><b>'+esc(o?o.code+' · '+o.name:S.device.code)+'</b></div><div class="fld"><label for="lPin">Manager PIN</label><input id="lPin" class="pinI" type="password" inputmode="numeric" maxlength="6" required autocomplete="off"></div><button class="pri big" type="submit">Open outlet</button></form><div style="text-align:center;margin-top:8px"><button class="linkb" data-act="unpair">Remove this device’s registration</button></div>';
+    h='<form class="lbox" id="pinF2"><div class="oname"><span class="sm mut">'+esc((S.cache.client&&S.cache.client.name)||'Store')+'</span><b>'+esc(o?o.code+' · '+o.name:S.device.code)+'</b></div><div class="fld"><label for="lPin">Manager PIN</label><input id="lPin" class="pinI" type="password" inputmode="numeric" maxlength="6" required autocomplete="off"></div><button class="pri big" type="submit">Open store</button></form><div style="text-align:center;margin-top:8px"><button class="linkb" data-act="unpair">Remove this device’s registration</button></div>';
   }
   $('lBody').innerHTML=h;
   const f=$('lBody').querySelector('input');if(f)setTimeout(()=>{try{f.focus()}catch(e){}},50);
@@ -712,16 +712,16 @@ function menuSheet(){const t=S.tables.find(x=>x.id===ui.sel);ui.menuOpen=true;
 function renderMenuSheet(){const t=S.tables.find(x=>x.id===ui.sel);$('fChips').innerHTML=chips('f');$('fMenu').innerHTML=menu('f',t.draft);const n=cnt(t.draft);$('mDone').textContent=n?'Done · '+n+' to send':'Done'}
 
 /* ================= render ================= */
-const NAV={outlet:()=>[['qsr','Counter']].concat(OS().fd?[['fd','Tables']]:[]).concat([['today','Today']]),owner:()=>[['dash','Dashboard'],['outlets','Outlets'],['omenu','Menu'],['orep','Reports'],['oset','Settings']]};
+const NAV={outlet:()=>[['qsr','Counter']].concat(OS().fd?[['fd','Tables']]:[]).concat([['today','Today']]),owner:()=>[['dash','Dashboard'],['outlets','Stores'],['omenu','Menu'],['orep','Reports'],['oset','Settings']]};
 const VIEWS=['qsr','fd','today','dash','outlets','omenu','orep','oset'];
 function renderHeader(){
   if(!ui.role)return;
   const o=S.cache.outlet;
-  $('hChip').innerHTML=ui.role==='owner'?'Owner · <b>'+esc(O.client&&O.client.name||'')+'</b>':'<b>'+esc(o?o.code:'')+'</b> · '+esc(o?o.name:'');
+  $('hChip').innerHTML=ui.role==='owner'?'Admin · <b>'+esc(O.client&&O.client.name||'')+'</b>':'<b>'+esc(o?o.code:'')+'</b> · '+esc(o?o.name:'');
   $('hNav').innerHTML=NAV[ui.role]().map(([v,l])=>'<button data-act="view" data-v="'+v+'" aria-pressed="'+(ui.view===v)+'">'+l+'</button>').join('');
   if(ui.role==='outlet'){const d=today(),p=S.orders.filter(x=>x.day===d&&x.st==='paid');
     $('hRight').innerHTML='<span class="sync" id="syncChip"></span><div><b>'+inr(p.reduce((s,x)=>s+x.c.tot,0))+'</b>'+p.length+' bills today</div><div><b>'+esc(ui.mgr)+'</b>Manager</div><button class="out" data-act="logout">Log out</button>';renderSync()}
-  else $('hRight').innerHTML='<div><b>'+esc(O.user&&O.user.email||'')+'</b>Owner</div><button class="out" data-act="logout">Log out</button>';
+  else $('hRight').innerHTML='<div><b>'+esc(O.user&&O.user.email||'')+'</b>Admin</div><button class="out" data-act="logout">Log out</button>';
 }
 function renderView(){
   ({qsr:renderQSR,fd:renderFD,today:renderToday,dash:renderDash,outlets:renderOutlets,omenu:async()=>{if(!O.menu.length)try{await ownerMenuLoad()}catch(e){toast(errMsg(e))}renderOMenu()},orep:()=>{repInit();renderORep()},oset:fillOset})[ui.view]();
@@ -768,10 +768,10 @@ document.addEventListener('click',async e=>{
   case'ownerGo':enterOwner();break;
   case'ownerOut':await sb.auth.signOut();O.user=null;renderLogin();break;
   case'unpair':{const p=pendingCount();if(p){toast(p+' bills are not synced yet. Connect to the internet and sync first.');break}
-    confirmBox('Remove this device’s registration?','You will need a new pairing code from the owner to use this device again. Local bill history on this device is cleared.','Remove',()=>{S=Object.assign(defaults(),{ltab:'outlet'});rebuild();save();render()});break}
+    confirmBox('Remove this device’s registration?','You will need a new pairing code from the admin to use this device again. Local bill history on this device is cleared.','Remove',()=>{S=Object.assign(defaults(),{ltab:'outlet'});rebuild();save();render()});break}
   case'logout':if(ui.role==='owner'){ui.role=null;ui.view=null;render()}else{ui.role=null;ui.view=null;ui.mgr='';closeModal();render()}break;
   case'view':ui.view=b.dataset.v;render();break;
-  /* outlet */
+  /* store */
   case'cat':ui[b.dataset.scope].cat=b.dataset.c;if(b.dataset.scope==='q')renderQSR();else renderMenuSheet();break;
   case'inc':case'dec':{const m=b.dataset.scope==='q'?S.cart:tbl.draft,id=b.dataset.id;m[id]=(m[id]||0)+(a==='inc'?1:-1);if(m[id]<=0)delete m[id];save();
     if(b.dataset.scope==='q')renderQSR();else{renderTP();if(ui.menuOpen)renderMenuSheet()}break}
@@ -801,24 +801,24 @@ document.addEventListener('click',async e=>{
   case'seatBk':{const bk=S.bookings.find(x=>x.id===b.dataset.id);if(!bk)break;const t=S.tables.find(x=>x.id===bk.table);if(!t)break;
     Object.assign(t,{status:'occupied',guests:bk.pax,waiter:'',since:Date.now(),rounds:[],draft:{},bill:null,bk:bk.id});bk.status='seated';ui.sel=t.id;save();renderFD();toast(bk.name+' seated at '+t.id);break}
   case'cancelBk':{const bk=S.bookings.find(x=>x.id===b.dataset.id);if(!bk)break;bk.status='cancelled';const t=S.tables.find(x=>x.bk===bk.id&&x.status==='reserved');if(t){t.status='free';t.bk=null}save();renderFD();toast('Booking cancelled');break}
-  /* owner */
+  /* admin */
   case'refresh':await ownerLoad();renderDash();break;
   case'goOutlets':ui.view='outlets';render();break;
   case'newOutlet':outletForm(null);break;
   case'editOutlet':outletForm(b.dataset.id);break;
   case'pairCode':{const o=outletById(b.dataset.id);const code=await q(sb.rpc('new_pair_code',{p_outlet:o.id}));
-    openModal('<div class="sh"><h2>Register a device at '+esc(o.code)+'</h2><button data-act="close">Close</button></div><p>On the outlet device, open Spice Route POS → <b>Outlet</b> → enter this code:</p><div class="code">'+esc(code)+'</div><p class="sm mut">The code works once. Make a new one for each device.</p>',true);break}
+    openModal('<div class="sh"><h2>Register a device at '+esc(o.code)+'</h2><button data-act="close">Close</button></div><p>On the store device, open Spice Route POS → <b>Store</b> → enter this code:</p><div class="code">'+esc(code)+'</div><p class="sm mut">The code works once. Make a new one for each device.</p>',true);break}
   case'devToggle':{const d=O.devices.find(x=>x.id===b.dataset.id);await q(sb.from('devices').update({active:!d.active}).eq('id',d.id));await ownerLoad();renderOutlets();toast(d.active?'Device deactivated — it can no longer bill':'Device activated');break}
   case'outToggle':{const o=outletById(b.dataset.id);const go=async()=>{await q(sb.from('outlets').update({active:!o.active}).eq('id',o.id));await ownerLoad();renderOutlets();toast(o.code+(o.active?' deactivated':' activated'))};if(o.active)confirmBox('Deactivate '+o.code+'?','Its devices stop syncing and are logged out on their next sync. Past bills stay in reports.','Deactivate',()=>go().catch(err=>toast(errMsg(err))));else await go();break}
   case'seedMenu':await q(sb.from('menu_items').upsert(DEF_MENU.map((x,i)=>menuRow(x,i))));await ownerMenuLoad();renderOMenu();toast('Loaded 40 items');break;
   case'newItem':itemForm(null);break;
   case'editItem':itemForm(b.dataset.id);break;
-  case'delItem':{const m=O.menu.find(x=>x.id===b.dataset.id);confirmBox('Delete '+m.name+'?','It disappears from every outlet’s menu. Past bills keep it.','Delete item',async()=>{try{await q(sb.from('menu_items').update({deleted:true,on_sale:false,updated_at:new Date().toISOString()}).eq('client_id',O.client.id).eq('id',m.id));await ownerMenuLoad();renderOMenu();toast('Item deleted')}catch(err){toast(errMsg(err))}});break}
+  case'delItem':{const m=O.menu.find(x=>x.id===b.dataset.id);confirmBox('Delete '+m.name+'?','It disappears from every store’s menu. Past bills keep it.','Delete item',async()=>{try{await q(sb.from('menu_items').update({deleted:true,on_sale:false,updated_at:new Date().toISOString()}).eq('client_id',O.client.id).eq('id',m.id));await ownerMenuLoad();renderOMenu();toast('Item deleted')}catch(err){toast(errMsg(err))}});break}
   case'expMenu':download('menu-'+(O.client.name||'menu').replace(/\W+/g,'-')+'.json',JSON.stringify(O.menu.map(m=>({id:m.id,name:m.name,cat:m.cat,p:+m.price,veg:m.veg,art:m.art,a:m.color,on:m.on_sale})),null,1),'application/json');break;
   case'impMenu':$('impMenuF').click();break;
   case'runRep':renderORep();break;
   case'csvRep':{const from=$('rFrom').value||today(),to=$('rTo').value||from,oid=$('rOutlet').value||null;let bq=sb.from('orders').select('*').gte('day',from).lte('day',to).order('billed_at',{ascending:true}).limit(20000);if(oid)bq=bq.eq('outlet_id',oid);const rows=await q(bq);
-    download('bills-'+from+'-to-'+to+'.csv',toCSV([['Bill no','Outlet','Date','Time','Token','Mode','Type / table','Customer','Payment','Items','Subtotal','Discount','Service charge','CGST','SGST','Round off','Total','Status','Cancel reason']].concat(rows.map(o=>[o.inv,outletById(o.outlet_id).code||'',dmy(o.billed_at),hm(o.billed_at),o.token||'',o.mode,o.mode==='Table'?o.table_ref:o.order_type,o.customer||'',o.pay,(o.lines||[]).map(l=>l.q+' x '+l.n).join('; '),o.subtotal,o.discount,o.service,o.cgst,o.sgst,o.round_off,o.total,o.status,o.cancel_reason||'']))),'text/csv');break}
+    download('bills-'+from+'-to-'+to+'.csv',toCSV([['Bill no','Store','Date','Time','Token','Mode','Type / table','Customer','Payment','Items','Subtotal','Discount','Service charge','CGST','SGST','Round off','Total','Status','Cancel reason']].concat(rows.map(o=>[o.inv,outletById(o.outlet_id).code||'',dmy(o.billed_at),hm(o.billed_at),o.token||'',o.mode,o.mode==='Table'?o.table_ref:o.order_type,o.customer||'',o.pay,(o.lines||[]).map(l=>l.q+' x '+l.n).join('; '),o.subtotal,o.discount,o.service,o.cgst,o.sgst,o.round_off,o.total,o.status,o.cancel_reason||'']))),'text/csv');break}
   case'oCancel':{const id=b.dataset.id,inv=b.dataset.inv;reasonBox('Why cancel '+inv+'?',async r=>{try{await q(sb.from('orders').update({status:'cancelled',cancel_reason:r+' (owner)',cancelled_at:new Date().toISOString()}).eq('id',id));toast(inv+' cancelled');renderORep()}catch(err){toast(errMsg(err))}});break}
   case'saveOset':{const s={footer:$('oFooter').value.trim(),discMax:Math.min(100,Math.max(0,+$('oDisc').value||0)),mgrCancel:$('oCancel').checked};const name=$('oName').value.trim()||'My business';
     const r=await q(sb.from('clients').update({name,settings:s}).eq('id',O.client.id).select().single());O.client=r;renderHeader();toast('Settings saved. Devices pick them up on their next sync.');break}
