@@ -277,6 +277,11 @@ begin
                                 'city', o.city, 'state', o.state, 'gstin', o.gstin, 'phone', o.phone,
                                 'settings', o.settings, 'manager_name', o.manager_name,
                                 'has_pin', o.manager_pin_hash is not null),
+    'seq', coalesce((select json_object_agg(fy, mx) from (
+              select split_part(inv, '/', 2) as fy, max(split_part(inv, '/', 3)::int) as mx
+                from public.orders
+               where outlet_id = o.id and inv ~ '^[A-Z0-9]+/[0-9]{4}/[0-9]{1,9}$'
+               group by 1) s), '{}'::json),
     'cancelled', coalesce((select json_agg(inv) from public.orders
                             where outlet_id = o.id and status = 'cancelled'
                               and day >= current_date - 7), '[]'::json),

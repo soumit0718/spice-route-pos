@@ -1,19 +1,15 @@
 # Spice Route POS
 
-Order and billing app for restaurants — counter (QSR) and table service — set up for client **Karak Chaa**.
+Order and billing app for restaurant chains — counter (QSR) and table service — set up for client **Karak Chaa**.
 
 **Live app:** https://soumit0718.github.io/spice-route-pos/
 
-## v1.0 features
-- Counter billing with tokens, discounts, cash / UPI / card, bill + KOT printing (80 mm)
-- Table service: floor plan with status colours, re-order KOTs, bills, bookings
-- GST invoices: unique bill numbers per outlet and financial year (PREFIX/YYYY/00001), CGST + SGST
-- Menu manager: add, edit, hide or delete items; export / import menu JSON to copy it across outlets
-- Reports: day-end report, payment split, top items, cancelled bills; CSV export
-- Manager PIN for menu, settings and cancellations (default `1234` — change it on first use)
-- Works offline after the first visit; can be installed to the home screen (Chrome → Install app)
-- Backup / restore of all data on the device
+## v1.1 — owner and outlet logins, cloud sync
+- **Owner login** (email + password): dashboard across all outlets, add/edit outlets, register tablets with one-time pairing codes, deactivate lost tablets, one central menu, sales reports with CSV export, cancel bills, business rules (discount limit, manager cancellations).
+- **Outlet login** (manager PIN on a registered tablet): counter billing, tables, KOTs, day-end report.
+- **Offline first:** bills save on the tablet instantly and upload to Supabase in the background. Works without internet after the first login.
+- GST bill numbers per outlet and financial year (`CODE/YYYY/00001`), CGST + SGST.
 
-## Notes
-- Data is stored in the browser on each device. Download a backup daily.
-- Printing uses the browser print dialog; set up the thermal printer's print service on the tablet.
+## Backend
+Supabase (Postgres) — run `supabase/schema.sql` in the SQL Editor (safe to re-run).
+Security: row level security per owner; tablets only use `device_*` functions with a secret device token; PINs stored as bcrypt hashes.
