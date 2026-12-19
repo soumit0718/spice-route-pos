@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Spice Route POS</title>
-<meta name="claude:search" content="A restaurant point-of-sale app with separate owner and outlet logins. Outlet managers bill at the counter or tables, print GST bills and kitchen order tickets, and keep working offline while bills sync to the cloud. The owner console manages outlets, registers tablets with pairing codes, edits one central menu, and shows sales reports across all outlets. Set up for the client Karak Chaa.">
+<meta name="claude:search" content="A restaurant point-of-sale app with separate owner and outlet logins. Outlet managers bill at the counter or tables, print GST bills and kitchen order tickets, and keep working offline while bills sync to the cloud. The owner console manages outlets, registers devices with pairing codes, edits one central menu, and shows sales reports across all outlets. Set up for the client Karak Chaa.">
 <meta name="theme-color" content="#c8302a">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
@@ -234,7 +234,7 @@ table.bills{width:100%;border-collapse:collapse;font-size:14px}
 <main class="one" id="v-omenu" hidden>
   <div class="bar"><h2>Menu</h2><button class="pri" data-act="newItem">Add item</button><button data-act="expMenu">Export</button><button data-act="impMenu">Import</button><input type="file" id="impMenuF" accept=".json,application/json" hidden></div>
   <div class="bar"><input id="mSearch" type="search" placeholder="Search items" aria-label="Search items"></div>
-  <p class="sm mut">One menu for every outlet. Changes reach the tablets on their next sync, usually within a minute.</p>
+  <p class="sm mut">One menu for every outlet. Changes reach the devices on their next sync, usually within a minute.</p>
   <div id="menuBody"><div class="empty">Loading…</div></div>
 </main>
 
@@ -433,7 +433,7 @@ function applyServer(data){
   if(JSON.stringify([OS().indoor,OS().terrace])!==before||!S.tables.length)buildTables();
   if(ui.role==='outlet')renderHeader();
 }
-function deviceRevoked(){S.device=null;S.pinHash=null;save();ui.role=null;closeModal();render();toast('This tablet was deactivated by the owner. Register it again with a new code.')}
+function deviceRevoked(){S.device=null;S.pinHash=null;save();ui.role=null;closeModal();render();toast('This device was deactivated by the owner. Register it again with a new code.')}
 function pendingCount(){return S.orders.filter(o=>!o.sy).length}
 function renderSync(){const el=$('syncChip');if(!el)return;const p=pendingCount();
   let cls='',txt;
@@ -561,7 +561,7 @@ async function ownerLoad(){
 async function ownerMenuLoad(){O.menu=(await q(sb.from('menu_items').select('*').eq('client_id',O.client.id).eq('deleted',false).order('sort',{ascending:true})))||[]}
 const CSo=()=>Object.assign({footer:'Thank you! Visit again.',discMax:20,mgrCancel:true},(O.client&&O.client.settings)||{});
 const outletById=id=>O.outlets.find(o=>o.id===id)||{};
-function devHealth(oid){const ds=O.devices.filter(d=>d.outlet_id===oid&&d.active);if(!ds.length)return{cls:'w',t:'No tablet'};const last=Math.max(...ds.map(d=>d.last_seen?new Date(d.last_seen).getTime():0));const m=(Date.now()-last)/MIN;return m<15?{cls:'',t:'Online'}:{cls:m<180?'w':'c',t:'Seen '+ago(last)}}
+function devHealth(oid){const ds=O.devices.filter(d=>d.outlet_id===oid&&d.active);if(!ds.length)return{cls:'w',t:'No device'};const last=Math.max(...ds.map(d=>d.last_seen?new Date(d.last_seen).getTime():0));const m=(Date.now()-last)/MIN;return m<15?{cls:'',t:'Online'}:{cls:m<180?'w':'c',t:'Seen '+ago(last)}}
 
 async function renderDash(){
   $('dashTitle').textContent='Today · '+new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'});
@@ -569,15 +569,15 @@ async function renderDash(){
     const by=Object.fromEntries((r.by_outlet||[]).map(x=>[x.id,x]));
     const mx=Math.max(1,...(r.by_outlet||[]).map(x=>+x.net));
     $('dashBody').innerHTML='<div class="kpis"><div class="kpi main"><span class="lbl">Net sales, all outlets</span><b>'+inr(r.net)+'</b></div><div class="kpi"><span class="lbl">Bills</span><b>'+r.bills+'</b></div><div class="kpi"><span class="lbl">Average bill</span><b>'+inr(r.bills?r.net/r.bills:0)+'</b></div><div class="kpi"><span class="lbl">Outlets</span><b>'+O.outlets.filter(o=>o.active).length+'</b></div><div class="kpi"><span class="lbl">Cancelled</span><b>'+r.cancelled+' · '+inr(r.cancelled_amt)+'</b></div></div>'+
-    (O.outlets.length?'<div class="cols"><div class="box"><h3>Sales by outlet</h3>'+(r.by_outlet||[]).map(x=>'<div class="hb"><span>'+esc(x.code)+' · '+esc(x.city||x.name)+'</span><i style="width:'+(x.net/mx*100)+'%"></i><b>'+inr(x.net)+' · '+x.bills+'</b></div>').join('')+'</div><div class="box"><h3>Outlet tablets</h3><ul class="cl health">'+O.outlets.filter(o=>o.active).map(o=>{const h=devHealth(o.id);return'<li><span><b>'+esc(o.code)+'</b> · '+esc(o.name)+'</span><span class="st '+h.cls+'">'+esc(h.t)+'</span><b>'+inr((by[o.id]||{}).net)+'</b></li>'}).join('')+'</ul></div></div>':'<div class="box"><h3>Start here</h3><p>Add your first outlet, then register its tablet with a pairing code.</p><button class="pri" data-act="goOutlets">Go to Outlets</button></div>');
+    (O.outlets.length?'<div class="cols"><div class="box"><h3>Sales by outlet</h3>'+(r.by_outlet||[]).map(x=>'<div class="hb"><span>'+esc(x.code)+' · '+esc(x.city||x.name)+'</span><i style="width:'+(x.net/mx*100)+'%"></i><b>'+inr(x.net)+' · '+x.bills+'</b></div>').join('')+'</div><div class="box"><h3>Outlet devices</h3><ul class="cl health">'+O.outlets.filter(o=>o.active).map(o=>{const h=devHealth(o.id);return'<li><span><b>'+esc(o.code)+'</b> · '+esc(o.name)+'</span><span class="st '+h.cls+'">'+esc(h.t)+'</span><b>'+inr((by[o.id]||{}).net)+'</b></li>'}).join('')+'</ul></div></div>':'<div class="box"><h3>Start here</h3><p>Add your first outlet, then register its device with a pairing code.</p><button class="pri" data-act="goOutlets">Go to Outlets</button></div>');
   }catch(e){$('dashBody').innerHTML='<div class="empty">Could not load: '+esc(errMsg(e))+'</div>'}
 }
 function renderOutlets(){
   $('outletsBody').innerHTML=O.outlets.length?'<div class="ocards">'+O.outlets.map(o=>{const ds=O.devices.filter(d=>d.outlet_id===o.id);const s=o.settings||{};
     return'<div class="oc'+(o.active?'':' off')+'"><div class="oh"><div><b>'+esc(o.code)+'</b>'+esc(o.name)+'<br><span class="sm mut">'+esc([o.city,o.state].filter(Boolean).join(', ')||'No city')+' · GSTIN '+esc(o.gstin||'—')+'</span></div><span class="st'+(o.active?'':' c')+'">'+(o.active?'Active':'Inactive')+'</span></div>'+
     '<div class="sm">Manager: <b>'+esc(o.manager_name||'—')+'</b> · PIN '+(o.manager_pin_hash?'set':'<b style="color:#a3231e">not set</b>')+' · GST '+(s.gst??5)+'% · '+(s.fd?((+s.indoor||0)+(+s.terrace||0))+' tables':'counter only')+'</div>'+
-    (ds.length?ds.map(d=>'<div class="dv"><span>'+esc(d.name)+' <span class="sm mut">· seen '+ago(d.last_seen)+'</span></span><button data-act="devToggle" data-id="'+d.id+'" class="'+(d.active?'dng':'')+'">'+(d.active?'Deactivate':'Activate')+'</button></div>').join(''):'<div class="sm mut">No tablet registered yet.</div>')+
-    '<div class="btns"><button class="pri" data-act="pairCode" data-id="'+o.id+'">Register tablet</button><button data-act="editOutlet" data-id="'+o.id+'">Edit</button><button data-act="outToggle" data-id="'+o.id+'">'+(o.active?'Deactivate outlet':'Activate outlet')+'</button></div></div>'}).join('')+'</div>':'<div class="box"><h3>No outlets yet</h3><p>Add an outlet for each store. Each gets its own bill number prefix, GSTIN and manager PIN.</p><button class="pri" data-act="newOutlet">Add outlet</button></div>';
+    (ds.length?ds.map(d=>'<div class="dv"><span>'+esc(d.name)+' <span class="sm mut">· seen '+ago(d.last_seen)+'</span></span><button data-act="devToggle" data-id="'+d.id+'" class="'+(d.active?'dng':'')+'">'+(d.active?'Deactivate':'Activate')+'</button></div>').join(''):'<div class="sm mut">No device registered yet.</div>')+
+    '<div class="btns"><button class="pri" data-act="pairCode" data-id="'+o.id+'">Register device</button><button data-act="editOutlet" data-id="'+o.id+'">Edit</button><button data-act="outToggle" data-id="'+o.id+'">'+(o.active?'Deactivate outlet':'Activate outlet')+'</button></div></div>'}).join('')+'</div>':'<div class="box"><h3>No outlets yet</h3><p>Add an outlet for each store. Each gets its own bill number prefix, GSTIN and manager PIN.</p><button class="pri" data-act="newOutlet">Add outlet</button></div>';
 }
 function outletForm(id){const o=id?outletById(id):{code:'',name:'',address:'',city:'',state:'',gstin:'',phone:'',manager_name:'',settings:{gst:5,svcPct:0,fd:false,indoor:0,terrace:0}};const s=Object.assign({gst:5,svcPct:0,fd:false,indoor:0,terrace:0},o.settings||{});
   openModal('<div class="sh"><h2>'+(id?'Edit '+esc(o.code):'Add outlet')+'</h2><button data-act="close">Close</button></div><form id="ofF" autocomplete="off">'+
@@ -657,10 +657,10 @@ function renderLogin(){
     else if(O.user)h='<div class="lbox"><div class="oname"><span class="sm mut">Signed in as</span><b>'+esc(O.user.email)+'</b></div><button class="pri big" data-act="ownerGo">Open owner console</button><button class="big" data-act="ownerOut">Sign out</button></div>';
     else h='<form class="lbox" id="ownF"><div class="fld"><label for="lEmail">Email</label><input id="lEmail" type="email" required autocomplete="username"></div><div class="fld"><label for="lPass">Password</label><input id="lPass" type="password" required autocomplete="current-password"></div><button class="pri big" type="submit">Log in</button><p class="sm mut">Owner accounts are created by Spice Route.</p></form>';
   }else if(!S.device){
-    h='<form class="lbox" id="pairF"><p style="margin:0"><b>Register this tablet</b><br><span class="sm mut">The owner gets a pairing code from Outlets → Register tablet.</span></p><div class="fld"><label for="lCode">Pairing code</label><input id="lCode" required maxlength="8" autocomplete="off" style="text-transform:uppercase;font:700 22px Outfit,sans-serif;letter-spacing:.2em;text-align:center"></div><div class="fld"><label for="lDev">Name for this tablet</label><input id="lDev" maxlength="30" value="Counter tablet"></div><button class="pri big" type="submit">Register tablet</button></form>';
+    h='<form class="lbox" id="pairF"><p style="margin:0"><b>Register this device</b><br><span class="sm mut">The owner gets a pairing code from Outlets → Register device.</span></p><div class="fld"><label for="lCode">Pairing code</label><input id="lCode" required maxlength="8" autocomplete="off" style="text-transform:uppercase;font:700 22px Outfit,sans-serif;letter-spacing:.2em;text-align:center"></div><div class="fld"><label for="lDev">Name for this device</label><input id="lDev" maxlength="30" value="Counter device"></div><button class="pri big" type="submit">Register device</button></form>';
   }else{
     const o=S.cache.outlet;
-    h='<form class="lbox" id="pinF2"><div class="oname"><span class="sm mut">'+esc((S.cache.client&&S.cache.client.name)||'Outlet')+'</span><b>'+esc(o?o.code+' · '+o.name:S.device.code)+'</b></div><div class="fld"><label for="lPin">Manager PIN</label><input id="lPin" class="pinI" type="password" inputmode="numeric" maxlength="6" required autocomplete="off"></div><button class="pri big" type="submit">Open outlet</button></form><div style="text-align:center;margin-top:8px"><button class="linkb" data-act="unpair">Remove this tablet’s registration</button></div>';
+    h='<form class="lbox" id="pinF2"><div class="oname"><span class="sm mut">'+esc((S.cache.client&&S.cache.client.name)||'Outlet')+'</span><b>'+esc(o?o.code+' · '+o.name:S.device.code)+'</b></div><div class="fld"><label for="lPin">Manager PIN</label><input id="lPin" class="pinI" type="password" inputmode="numeric" maxlength="6" required autocomplete="off"></div><button class="pri big" type="submit">Open outlet</button></form><div style="text-align:center;margin-top:8px"><button class="linkb" data-act="unpair">Remove this device’s registration</button></div>';
   }
   $('lBody').innerHTML=h;
   const f=$('lBody').querySelector('input');if(f)setTimeout(()=>{try{f.focus()}catch(e){}},50);
@@ -669,10 +669,10 @@ async function ownerLogin(email,pass){if(ui.busy)return;ui.busy=true;
   try{const {data,error}=await sb.auth.signInWithPassword({email,password:pass});if(error)throw error;O.user=data.user;await enterOwner()}
   catch(e){toast(/invalid/i.test(errMsg(e))?'Wrong email or password':errMsg(e))}finally{ui.busy=false}}
 async function enterOwner(){try{await ownerLoad();ui.role='owner';ui.view='dash';render()}catch(e){toast('Could not open the console: '+errMsg(e))}}
-async function pair(code,name){if(ui.busy)return;if(!sb){toast('Connect to the internet to register this tablet');return}ui.busy=true;
+async function pair(code,name){if(ui.busy)return;if(!sb){toast('Connect to the internet to register this device');return}ui.busy=true;
   try{const r=await q(sb.rpc('pair_device',{p_code:code.trim().toUpperCase(),p_name:name}));
     S.device={token:r.token,id:r.device_id,outlet_id:r.outlet_id,code:r.code};S.pinHash=null;S.orders=[];S.tables=[];S.cart={};S.lastSync=0;S.syncErr='';save();
-    await sync(true);renderLogin();toast('Tablet registered to '+r.code)}
+    await sync(true);renderLogin();toast('Device registered to '+r.code)}
   catch(e){toast(errMsg(e))}finally{ui.busy=false}}
 async function outletLogin(pin){if(ui.busy)return;ui.busy=true;
   try{let ok=false;const h=await hashPin(pin,S.device.token);
@@ -768,7 +768,7 @@ document.addEventListener('click',async e=>{
   case'ownerGo':enterOwner();break;
   case'ownerOut':await sb.auth.signOut();O.user=null;renderLogin();break;
   case'unpair':{const p=pendingCount();if(p){toast(p+' bills are not synced yet. Connect to the internet and sync first.');break}
-    confirmBox('Remove this tablet’s registration?','You will need a new pairing code from the owner to use this tablet again. Local bill history on this tablet is cleared.','Remove',()=>{S=Object.assign(defaults(),{ltab:'outlet'});rebuild();save();render()});break}
+    confirmBox('Remove this device’s registration?','You will need a new pairing code from the owner to use this device again. Local bill history on this device is cleared.','Remove',()=>{S=Object.assign(defaults(),{ltab:'outlet'});rebuild();save();render()});break}
   case'logout':if(ui.role==='owner'){ui.role=null;ui.view=null;render()}else{ui.role=null;ui.view=null;ui.mgr='';closeModal();render()}break;
   case'view':ui.view=b.dataset.v;render();break;
   /* outlet */
@@ -807,9 +807,9 @@ document.addEventListener('click',async e=>{
   case'newOutlet':outletForm(null);break;
   case'editOutlet':outletForm(b.dataset.id);break;
   case'pairCode':{const o=outletById(b.dataset.id);const code=await q(sb.rpc('new_pair_code',{p_outlet:o.id}));
-    openModal('<div class="sh"><h2>Register a tablet at '+esc(o.code)+'</h2><button data-act="close">Close</button></div><p>On the outlet tablet, open Spice Route POS → <b>Outlet</b> → enter this code:</p><div class="code">'+esc(code)+'</div><p class="sm mut">The code works once. Make a new one for each tablet.</p>',true);break}
-  case'devToggle':{const d=O.devices.find(x=>x.id===b.dataset.id);await q(sb.from('devices').update({active:!d.active}).eq('id',d.id));await ownerLoad();renderOutlets();toast(d.active?'Tablet deactivated — it can no longer bill':'Tablet activated');break}
-  case'outToggle':{const o=outletById(b.dataset.id);const go=async()=>{await q(sb.from('outlets').update({active:!o.active}).eq('id',o.id));await ownerLoad();renderOutlets();toast(o.code+(o.active?' deactivated':' activated'))};if(o.active)confirmBox('Deactivate '+o.code+'?','Its tablets stop syncing and are logged out on their next sync. Past bills stay in reports.','Deactivate',()=>go().catch(err=>toast(errMsg(err))));else await go();break}
+    openModal('<div class="sh"><h2>Register a device at '+esc(o.code)+'</h2><button data-act="close">Close</button></div><p>On the outlet device, open Spice Route POS → <b>Outlet</b> → enter this code:</p><div class="code">'+esc(code)+'</div><p class="sm mut">The code works once. Make a new one for each device.</p>',true);break}
+  case'devToggle':{const d=O.devices.find(x=>x.id===b.dataset.id);await q(sb.from('devices').update({active:!d.active}).eq('id',d.id));await ownerLoad();renderOutlets();toast(d.active?'Device deactivated — it can no longer bill':'Device activated');break}
+  case'outToggle':{const o=outletById(b.dataset.id);const go=async()=>{await q(sb.from('outlets').update({active:!o.active}).eq('id',o.id));await ownerLoad();renderOutlets();toast(o.code+(o.active?' deactivated':' activated'))};if(o.active)confirmBox('Deactivate '+o.code+'?','Its devices stop syncing and are logged out on their next sync. Past bills stay in reports.','Deactivate',()=>go().catch(err=>toast(errMsg(err))));else await go();break}
   case'seedMenu':await q(sb.from('menu_items').upsert(DEF_MENU.map((x,i)=>menuRow(x,i))));await ownerMenuLoad();renderOMenu();toast('Loaded 40 items');break;
   case'newItem':itemForm(null);break;
   case'editItem':itemForm(b.dataset.id);break;
@@ -821,7 +821,7 @@ document.addEventListener('click',async e=>{
     download('bills-'+from+'-to-'+to+'.csv',toCSV([['Bill no','Outlet','Date','Time','Token','Mode','Type / table','Customer','Payment','Items','Subtotal','Discount','Service charge','CGST','SGST','Round off','Total','Status','Cancel reason']].concat(rows.map(o=>[o.inv,outletById(o.outlet_id).code||'',dmy(o.billed_at),hm(o.billed_at),o.token||'',o.mode,o.mode==='Table'?o.table_ref:o.order_type,o.customer||'',o.pay,(o.lines||[]).map(l=>l.q+' x '+l.n).join('; '),o.subtotal,o.discount,o.service,o.cgst,o.sgst,o.round_off,o.total,o.status,o.cancel_reason||'']))),'text/csv');break}
   case'oCancel':{const id=b.dataset.id,inv=b.dataset.inv;reasonBox('Why cancel '+inv+'?',async r=>{try{await q(sb.from('orders').update({status:'cancelled',cancel_reason:r+' (owner)',cancelled_at:new Date().toISOString()}).eq('id',id));toast(inv+' cancelled');renderORep()}catch(err){toast(errMsg(err))}});break}
   case'saveOset':{const s={footer:$('oFooter').value.trim(),discMax:Math.min(100,Math.max(0,+$('oDisc').value||0)),mgrCancel:$('oCancel').checked};const name=$('oName').value.trim()||'My business';
-    const r=await q(sb.from('clients').update({name,settings:s}).eq('id',O.client.id).select().single());O.client=r;renderHeader();toast('Settings saved. Tablets pick them up on their next sync.');break}
+    const r=await q(sb.from('clients').update({name,settings:s}).eq('id',O.client.id).select().single());O.client=r;renderHeader();toast('Settings saved. Devices pick them up on their next sync.');break}
   case'changePass':{const p=$('oPass').value;if(p.length<8){toast('Use at least 8 characters');break}const {error}=await sb.auth.updateUser({password:p});if(error)throw error;$('oPass').value='';toast('Password changed');break}
   /* shared */
   case'close':closeModal();break;

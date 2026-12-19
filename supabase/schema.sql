@@ -42,7 +42,7 @@ create table if not exists public.devices (
   id          uuid primary key default gen_random_uuid(),
   outlet_id   uuid not null references public.outlets(id) on delete cascade,
   token_hash  text not null unique,
-  name        text not null default 'Tablet',
+  name        text not null default 'Device',
   active      boolean not null default true,
   last_seen   timestamptz,
   created_at  timestamptz not null default now()
@@ -223,7 +223,7 @@ language sql stable security definer set search_path = public, extensions as $$
 $$;
 
 -- Registers a tablet with a pairing code. Returns the secret device token (shown once).
-create or replace function public.pair_device(p_code text, p_name text default 'Tablet') returns json
+create or replace function public.pair_device(p_code text, p_name text default 'Device') returns json
 language plpgsql security definer set search_path = public, extensions as $$
 declare o public.outlets; tok text; d uuid;
 begin
@@ -231,7 +231,7 @@ begin
   if not found then raise exception 'Invalid or already used pairing code'; end if;
   tok := encode(gen_random_bytes(24), 'hex');
   insert into public.devices (outlet_id, token_hash, name, last_seen)
-  values (o.id, encode(digest(tok, 'sha256'), 'hex'), coalesce(nullif(trim(p_name), ''), 'Tablet'), now())
+  values (o.id, encode(digest(tok, 'sha256'), 'hex'), coalesce(nullif(trim(p_name), ''), 'Device'), now())
   returning id into d;
   update public.outlets set pair_code = null where id = o.id;
   return json_build_object('token', tok, 'device_id', d, 'outlet_id', o.id, 'code', o.code);
