@@ -1,5 +1,5 @@
 -- =====================================================================
--- Spice Route POS · database setup (v1.1)
+-- Spice Route POS · database setup (v1.2)
 -- Run once in Supabase: SQL Editor → New query → paste all → Run.
 -- Safe to run again: it only creates what is missing and replaces functions.
 -- =====================================================================
@@ -99,6 +99,33 @@ create index if not exists orders_client_day on public.orders (client_id, day);
 create index if not exists orders_outlet_day on public.orders (outlet_id, day);
 create index if not exists devices_outlet   on public.devices (outlet_id);
 
+-- Device health, reported on every sync (v1.2).
+alter table public.devices add column if not exists app_version   text;
+alter table public.devices add column if not exists pending       int not null default 0;
+alter table public.devices add column if not exists failed        int not null default 0;
+alter table public.devices add column if not exists user_agent    text;
+alter table public.devices add column if not exists last_error    text;
+alter table public.devices add column if not exists last_error_at timestamptz;
+
+-- Error and event log for support (v1.2): from devices, the admin panel and the server.
+create table if not exists public.app_logs (
+  id           bigint generated always as identity primary key,
+  client_id    uuid references public.clients(id) on delete cascade,
+  outlet_id    uuid references public.outlets(id) on delete cascade,
+  device_id    uuid references public.devices(id) on delete set null,
+  source       text not null default 'device',          -- device / admin / server
+  level        text not null default 'error' check (level in ('info','warn','error')),
+  kind         text not null default 'app',             -- network, sync, storage, app, hang, print, clock, auth
+  message      text not null,
+  detail       jsonb not null default '{}'::jsonb,
+  app_version  text,
+  user_agent   text,
+  occurred_at  timestamptz not null default now(),
+  created_at   timestamptz not null default now()
+);
+create index if not exists app_logs_client_time on public.app_logs (client_id, occurred_at desc);
+create index if not exists app_logs_device_time on public.app_logs (device_id, occurred_at desc);
+
 -- ---------- security: row level security -----------------------------
 
 alter table public.clients    enable row level security;
@@ -106,6 +133,7 @@ alter table public.outlets    enable row level security;
 alter table public.devices    enable row level security;
 alter table public.menu_items enable row level security;
 alter table public.orders     enable row level security;
+alter table public.app_logs   enable row level security;
 
 -- The signed-in owner's client id (null for anyone else).
 create or replace function public.my_client_id() returns uuid
@@ -134,8 +162,14 @@ create policy devices_owner on public.devices for all to authenticated
   using (outlet_id in (select id from public.outlets where client_id = public.my_client_id()))
   with check (outlet_id in (select id from public.outlets where client_id = public.my_client_id()));
 
+drop policy if exists logs_owner on public.app_logs;
+create policy logs_owner on public.app_logs for all to authenticated
+  using (client_id = public.my_client_id()) with check (client_id = public.my_client_id());
+
 -- Tablets never read tables directly: they only call the device_* functions below.
 revoke all on public.clients, public.outlets, public.devices, public.menu_items, public.orders from anon;
+revoke all on public.app_logs from anon;
+grant select, insert, delete on public.app_logs to authenticated;
 grant select, insert, update, delete on public.clients, public.outlets, public.devices, public.menu_items, public.orders to authenticated;
 
 -- ---------- owner functions -------------------------------------------
@@ -237,10 +271,15 @@ begin
   return json_build_object('token', tok, 'device_id', d, 'outlet_id', o.id, 'code', o.code);
 end $$;
 
--- Uploads new or changed bills and returns the latest outlet settings and menu.
-create or replace function public.device_sync(p_token text, p_orders jsonb default '[]'::jsonb) returns json
+-- Uploads new or changed bills and device logs, reports device health, and returns
+-- the latest outlet settings and menu. A bill the server cannot save is returned in
+-- "rejected" (and logged) instead of failing the whole upload.
+drop function if exists public.device_sync(text, jsonb);
+create or replace function public.device_sync(p_token text, p_orders jsonb default '[]'::jsonb,
+                                              p_logs jsonb default '[]'::jsonb, p_info jsonb default '{}'::jsonb) returns json
 language plpgsql security definer set search_path = public, extensions as $$
-declare d public.devices; o public.outlets; c public.clients; x jsonb; saved text[] := '{}';
+declare d public.devices; o public.outlets; c public.clients; x jsonb;
+        saved text[] := '{}'; rejected jsonb := '[]'::jsonb; ver text := left(p_info->>'v', 20);
 begin
   d := public._device(p_token);
   if d.id is null then raise exception 'Device not registered or deactivated'; end if;
@@ -248,35 +287,67 @@ begin
   select * into c from public.clients where id = o.client_id;
 
   for x in select * from jsonb_array_elements(coalesce(p_orders, '[]'::jsonb)) loop
-    insert into public.orders (client_id, outlet_id, device_id, inv, token, day, billed_at, mode, order_type,
-                               table_ref, guests, customer, pay, lines, subtotal, discount, service, cgst, sgst,
-                               round_off, total, status, cancel_reason, cancelled_at)
-    values (o.client_id, o.id, d.id, x->>'inv', nullif(x->>'token', '')::int, (x->>'day')::date,
-            to_timestamp((x->>'t')::double precision / 1000), x->>'mode', x->>'type', x->>'table',
-            nullif(x->>'guests', '')::int, nullif(x->>'cust', ''), x->>'pay', coalesce(x->'lines', '[]'::jsonb),
-            coalesce((x->'c'->>'sub')::numeric, 0), coalesce((x->'c'->>'disc')::numeric, 0),
-            coalesce((x->'c'->>'sc')::numeric, 0), coalesce((x->'c'->>'cg')::numeric, 0),
-            coalesce((x->'c'->>'sg')::numeric, 0), coalesce((x->'c'->>'ro')::numeric, 0),
-            coalesce((x->'c'->>'tot')::numeric, 0),
-            case when x->>'st' = 'cancelled' then 'cancelled' else 'paid' end,
-            x->>'reason',
-            case when x->>'ct' is not null then to_timestamp((x->>'ct')::double precision / 1000) end)
-    on conflict (outlet_id, inv) do update set   -- a cancellation is never reverted
-      status        = case when public.orders.status = 'cancelled' then 'cancelled' else excluded.status end,
-      cancel_reason = coalesce(public.orders.cancel_reason, excluded.cancel_reason),
-      cancelled_at  = coalesce(public.orders.cancelled_at, excluded.cancelled_at);
-    saved := saved || (x->>'inv');
+    begin
+      insert into public.orders (client_id, outlet_id, device_id, inv, token, day, billed_at, mode, order_type,
+                                 table_ref, guests, customer, pay, lines, subtotal, discount, service, cgst, sgst,
+                                 round_off, total, status, cancel_reason, cancelled_at)
+      values (o.client_id, o.id, d.id, x->>'inv', nullif(x->>'token', '')::int, (x->>'day')::date,
+              to_timestamp((x->>'t')::double precision / 1000), x->>'mode', x->>'type', x->>'table',
+              nullif(x->>'guests', '')::int, nullif(x->>'cust', ''), x->>'pay', coalesce(x->'lines', '[]'::jsonb),
+              coalesce((x->'c'->>'sub')::numeric, 0), coalesce((x->'c'->>'disc')::numeric, 0),
+              coalesce((x->'c'->>'sc')::numeric, 0), coalesce((x->'c'->>'cg')::numeric, 0),
+              coalesce((x->'c'->>'sg')::numeric, 0), coalesce((x->'c'->>'ro')::numeric, 0),
+              coalesce((x->'c'->>'tot')::numeric, 0),
+              case when x->>'st' = 'cancelled' then 'cancelled' else 'paid' end,
+              x->>'reason',
+              case when x->>'ct' is not null then to_timestamp((x->>'ct')::double precision / 1000) end)
+      on conflict (outlet_id, inv) do update set   -- a cancellation is never reverted
+        status        = case when public.orders.status = 'cancelled' then 'cancelled' else excluded.status end,
+        cancel_reason = coalesce(public.orders.cancel_reason, excluded.cancel_reason),
+        cancelled_at  = coalesce(public.orders.cancelled_at, excluded.cancelled_at);
+      saved := saved || (x->>'inv');
+    exception when others then
+      rejected := rejected || jsonb_build_object('inv', x->>'inv', 'error', sqlerrm);
+      insert into public.app_logs (client_id, outlet_id, device_id, source, level, kind, message, detail, app_version)
+      values (o.client_id, o.id, d.id, 'server', 'error', 'sync',
+              'Bill ' || coalesce(x->>'inv', '?') || ' could not be saved: ' || sqlerrm,
+              jsonb_build_object('bill', x), ver);
+    end;
   end loop;
 
-  update public.devices set last_seen = now() where id = d.id;
+  for x in select * from jsonb_array_elements(coalesce(p_logs, '[]'::jsonb)) limit 100 loop
+    insert into public.app_logs (client_id, outlet_id, device_id, source, level, kind, message, detail,
+                                 app_version, user_agent, occurred_at)
+    values (o.client_id, o.id, d.id, 'device',
+            case when x->>'level' in ('info', 'warn', 'error') then x->>'level' else 'error' end,
+            left(coalesce(x->>'kind', 'app'), 20), left(coalesce(x->>'msg', '(no message)'), 500),
+            case when jsonb_typeof(x->'detail') = 'object' then x->'detail' else '{}'::jsonb end,
+            ver, left(p_info->>'ua', 200),
+            coalesce(to_timestamp(nullif(x->>'t', '')::double precision / 1000), now()));
+  end loop;
+  delete from public.app_logs where device_id = d.id and occurred_at < now() - interval '90 days';
+
+  update public.devices set
+    last_seen     = now(),
+    app_version   = coalesce(ver, app_version),
+    pending       = greatest(0, coalesce((p_info->>'pending')::int, 0) - coalesce(array_length(saved, 1), 0)),
+    failed        = coalesce((p_info->>'failed')::int, 0) + jsonb_array_length(rejected),
+    user_agent    = coalesce(left(p_info->>'ua', 200), user_agent),
+    last_error    = coalesce(left(nullif(p_info->>'last_error', ''), 300), last_error),
+    last_error_at = case when nullif(p_info->>'last_error', '') is not null
+                         then coalesce(to_timestamp(nullif(p_info->>'last_error_t', '')::double precision / 1000), now())
+                         else last_error_at end
+  where id = d.id;
 
   return json_build_object(
-    'saved',  saved,
-    'client', json_build_object('name', c.name, 'settings', c.settings),
-    'outlet', json_build_object('id', o.id, 'code', o.code, 'name', o.name, 'address', o.address,
-                                'city', o.city, 'state', o.state, 'gstin', o.gstin, 'phone', o.phone,
-                                'settings', o.settings, 'manager_name', o.manager_name,
-                                'has_pin', o.manager_pin_hash is not null),
+    'saved',    saved,
+    'rejected', rejected,
+    'now',      floor(extract(epoch from now()) * 1000),
+    'client',   json_build_object('name', c.name, 'settings', c.settings),
+    'outlet',   json_build_object('id', o.id, 'code', o.code, 'name', o.name, 'address', o.address,
+                                  'city', o.city, 'state', o.state, 'gstin', o.gstin, 'phone', o.phone,
+                                  'settings', o.settings, 'manager_name', o.manager_name,
+                                  'has_pin', o.manager_pin_hash is not null),
     'seq', coalesce((select json_object_agg(fy, mx) from (
               select split_part(inv, '/', 2) as fy, max(split_part(inv, '/', 3)::int) as mx
                 from public.orders
@@ -319,7 +390,7 @@ grant execute on function public.new_pair_code(uuid) to authenticated;
 grant execute on function public.report_summary(date, date, uuid) to authenticated;
 
 grant execute on function public.pair_device(text, text) to anon, authenticated;
-grant execute on function public.device_sync(text, jsonb) to anon, authenticated;
+grant execute on function public.device_sync(text, jsonb, jsonb, jsonb) to anon, authenticated;
 grant execute on function public.device_check_pin(text, text) to anon, authenticated;
 
 -- Done. Next: Authentication → Users → Add user (owner email + password, tick "Auto Confirm User").

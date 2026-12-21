@@ -49,6 +49,13 @@ input[type=color]{padding:4px;width:64px}
 .lfoot{margin-top:18px;text-align:center}
 .linkb{background:none;color:var(--mut);text-decoration:underline;min-height:36px;font-weight:500}
 </style>
+<style>
+#banners{position:sticky;top:0;z-index:15}
+.bnr{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px max(16px,calc((100vw - 1400px)/2));font-weight:600;font-size:14px}
+.bnr.err{background:#3b0d0b;color:#fff}.bnr.warn{background:#fdf3d6;color:#5a4000}
+.bnr button{min-height:36px}.bnr.err button{background:#ffffff26;color:#fff}
+</style>
+<div id="banners" aria-live="polite"></div>
 <section id="login" aria-label="Log in">
   <div class="lcard">
     <h1>Spice Route <span>POS</span></h1>
@@ -247,6 +254,12 @@ table.bills{width:100%;border-collapse:collapse;font-size:14px}
   <div id="repBody"><div class="empty">Loading…</div></div>
 </main>
 
+<main class="one" id="v-support" hidden>
+  <div class="bar"><h2>Support</h2><select id="supLevel" style="width:auto" aria-label="Level"><option value="">All levels</option><option value="error">Errors</option><option value="warn">Warnings</option><option value="info">Info</option></select><select id="supStore" style="width:auto" aria-label="Store"><option value="">All stores</option></select><button class="pri" data-act="supRefresh">Refresh</button></div>
+  <p class="sm mut">Every device reports its health on each sync. Problems from devices, the server and this admin panel are kept for 90 days.</p>
+  <div id="supBody"><div class="empty">Loading…</div></div>
+</main>
+
 <main class="one" id="v-oset" hidden>
   <div class="bar"><h2>Business settings</h2><button class="pri" data-act="saveOset">Save settings</button></div>
   <div class="setg">
@@ -300,7 +313,8 @@ table.bills{width:100%;border-collapse:collapse;font-size:14px}
 const SB_URL='https://ymemrbmxpjhxwgcknmip.supabase.co';
 const SB_KEY='sb_publishable_YaPRzCoBaeO7JgSMatPs0w_Htk5oZmt';
 const K='spiceRoutePOS-v3';
-const VERSION='1.1';
+const VERSION='1.2';
+const RETAIN_DAYS=3;   // synced bills kept on a device: today + 2 previous days
 
 const TINTS=['#f7dcc3','#f6e6b0','#fbd7cf','#f3e1b5','#e6e9cf','#cfe4ef','#f1d6e0','#e3dcf3','#d7ecd9'];
 const ARTS={roll:'Roll / wrap',noodles:'Noodles',pasta:'Pasta',pizza:'Pizza',burger:'Burger',sandwich:'Sandwich',fries:'Fries',cup:'Tea / coffee cup',glass:'Cold drink',bowl:'Curry bowl',biryani:'Rice / biryani',naan:'Bread / naan',tikka:'Skewer',fried:'Fried snack',dosa:'Dosa',idli:'Idli / vada',balls:'Sweet balls',brownie:'Cake / brownie',kulfi:'Kulfi / ice cream'};
@@ -357,6 +371,44 @@ const ago=t=>{if(!t)return'never';const m=Math.round((Date.now()-new Date(t))/MI
 const ST={free:{l:'Available',c:'#2e9e5b'},reserved:{l:'Reserved',c:'#7a5cd6'},occupied:{l:'Occupied',c:'#2f7de1'},running:{l:'Running',c:'#e67e12'},pending:{l:'Payment pending',s:'Pay due',c:'#d81b60'}};
 function toast(m){document.querySelectorAll('.toast').forEach(x=>x.remove());const d=document.createElement('div');d.className='toast';d.setAttribute('role','status');d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),3200)}
 const errMsg=e=>(e&&(e.message||e.error_description))||String(e||'Something went wrong');
+/* ---- error handling helpers ---- */
+function tq(p,ms=15000){let t;return Promise.race([Promise.resolve(p),new Promise((_,rej)=>{t=setTimeout(()=>rej(Object.assign(new Error('The server did not answer within '+Math.round(ms/1000)+' s'),{timeout:true})),ms)})]).finally(()=>clearTimeout(t))}
+const isNet=e=>!!e&&(!!e.timeout||/fetch|network|did not answer|offline|load failed|connection/i.test(errMsg(e)));
+const isAuthErr=e=>!!e&&(e.status===401||/jwt|token.*expired|expired.*token|invalid.*refresh|not signed in/i.test(errMsg(e)));
+function log(level,kind,msg,detail){try{msg=String(msg||'').slice(0,500);const now=Date.now();
+  const last=S.logs.find(l=>!l.sent&&l.kind===kind&&l.msg===msg&&now-l.t<10*MIN);
+  if(last){last.n=(last.n||1)+1;last.tl=now}
+  else{const l={t:now,level,kind,msg,detail:detail||{},sent:0};
+    if(ui.role==='owner'&&sb&&O.client){l.sent=1;try{sb.from('app_logs').insert({client_id:O.client.id,source:'admin',level,kind,message:msg,detail:Object.assign({screen:ui.view},detail||{}),app_version:VERSION,user_agent:navigator.userAgent.slice(0,200)}).then(()=>{},()=>{})}catch(e){}}
+    S.logs.unshift(l)}
+  if(S.logs.length>300)S.logs.length=300;
+  save()}catch(e){}}
+function lastErr(){return S.logs.find(l=>l.level==='error'||l.kind==='network')||null}
+function failedCount(){return S.orders.filter(o=>o.bad).length}
+function prune(){const d=new Date();d.setDate(d.getDate()-(RETAIN_DAYS-1));const cut=ymd(d);const before=S.orders.length;
+  S.orders=S.orders.filter(o=>!o.sy||o.bad||o.day>=cut);
+  S.bookings=S.bookings.filter(b=>b.status==='reserved'||(b.day&&b.day>=cut));
+  const lc=Date.now()-RETAIN_DAYS*1440*MIN;S.logs=S.logs.filter(l=>!l.sent||l.t>=lc).slice(0,300);
+  return before-S.orders.length}
+const lsKB=()=>{try{return Math.round(((localStorage.getItem(K)||'').length*2)/1024)}catch(e){return 0}};
+function diagRows(){const o=(S.cache&&S.cache.outlet)||{};
+  return[['App version',VERSION],['Store',(o.code||'—')+(o.name?' · '+o.name:'')],['Device',S.device?(String(S.device.id||'').slice(0,8)||'—')+' · registered to '+(S.device.code||''):'Not registered'],['Internet',navigator.onLine?'Online':'Offline'],['Server connection',sb?'Ready':'Not loaded'],['Last sync',S.lastSync?dmy(S.lastSync)+' '+hm(S.lastSync)+' ('+ago(S.lastSync)+')':'Never'],['Sync problem',S.syncErr||'None'],['Bills waiting to sync',String(pendingCount())],['Bills rejected by server',failedCount()?S.orders.filter(o=>o.bad).map(o=>o.inv).join(', '):'None'],['Next bill number',o.code?invFmt(S.seq.inv):'—'],['Data on this device',lsKB()+' KB'],['Device date and time',new Date().toLocaleString('en-IN')]]}
+function diagText(){return'Spice Route POS — support info\n'+diagRows().map(([k,v])=>k+': '+v).join('\n')+'\nLogged in as: '+(ui.role==='owner'?'admin':ui.role==='outlet'?'store':'nobody')+' · Screen: '+(ui.view||'login')+'\nBrowser: '+navigator.userAgent+'\n\nRecent problems:\n'+(S.logs.slice(0,15).map(l=>new Date(l.t).toLocaleString('en-IN')+' · '+l.level+' · '+l.kind+' · '+l.msg+(l.n>1?' (×'+l.n+')':'')).join('\n')||'None')}
+function copyDiag(){const t=diagText();const fallback=()=>openModal('<div class="sh"><h2>Support info</h2><button data-act="close">Close</button></div><p class="sm mut">Select all of this and send it to support.</p><textarea style="min-height:320px;font:12px/1.4 ui-monospace,monospace" readonly>'+esc(t)+'</textarea>',true);
+  try{navigator.clipboard.writeText(t).then(()=>toast('Support info copied. Paste it in a message to support.'),fallback)}catch(e){fallback()}}
+let crashed=false,clockBad=false;const dismissed={};
+function renderBanners(){const el=$('banners');if(!el)return;const list=[];
+  if(crashed)list.push(['crash','err','Something went wrong on this screen. Your bills are saved on this device.',[['reloadApp','Reload app'],['copyDiag','Copy support info']]]);
+  if(storageBad)list.push(['storage','err','This device could not save data. Do not clear the browser. Sync now and call support.',[['syncNow','Sync now'],['copyDiag','Copy support info']]]);
+  if(S.device&&ui.role==='outlet'){
+    const f=failedCount();if(f)list.push(['failed','err',f+(f>1?' bills were':' bill was')+' rejected by the server and kept on this device. Call support.',[['retryFailed','Retry'],['copyDiag','Copy support info']]]);
+    const old=S.orders.filter(o=>!o.sy&&!o.bad).reduce((m,o)=>Math.min(m,o.t),Infinity);
+    if(old<Date.now()-120*MIN)list.push(['stale','warn',pendingCount()+(pendingCount()===1?' bill has':' bills have')+' not reached the server for over 2 hours. Check the internet. If it continues, call support.',[['syncNow','Sync now'],['copyDiag','Copy support info']]]);
+    if(clockBad)list.push(['clock','warn','This device’s date or time is wrong, so bills may show the wrong date. Fix it in the device settings.',[]]);
+  }
+  el.innerHTML=list.filter(x=>!dismissed[x[0]]).map(([id,cls,txt,acts])=>'<div class="bnr '+cls+'" role="alert"><span>'+esc(txt)+'</span><span class="btns">'+acts.map(([a,l])=>'<button data-act="'+a+'">'+l+'</button>').join('')+'<button data-act="dismissBanner" data-id="'+id+'" aria-label="Hide this message">×</button></span></div>').join('')}
+let authHandled=false;
+async function authExpired(){if(authHandled)return;authHandled=true;log('warn','auth','Admin login expired');try{await sb.auth.signOut()}catch(e){}O.user=null;ui.role=null;ui.view=null;closeModal();render();toast('Your admin login has expired. Please log in again.');setTimeout(()=>authHandled=false,5000)}
 function csvCell(v){v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
 const toCSV=rows=>rows.map(r=>r.map(csvCell).join(',')).join('\n');
 function download(name,text,type){try{const b=new Blob([text],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);toast('Downloading '+name)}catch(e){toast('Download was blocked here')}}
@@ -368,12 +420,12 @@ try{if(window.supabase&&supabase.createClient)sb=supabase.createClient(SB_URL,SB
 
 /* ================= local state (this device) ================= */
 function mkTable(id,sec){return{id,sec,status:'free',guests:0,waiter:'',since:null,rounds:[],draft:{},bill:null,keepInv:null,bk:null}}
-function defaults(){return{v:3,device:null,pinHash:null,cache:{outlet:null,client:null,menu:[]},cart:{},qType:'Dine-in',qPay:'Cash',tables:[],bookings:[],orders:[],seq:{token:1,kot:1,inv:1,fy:fyNow(),day:today(),bk:1},lastSync:0,syncErr:'',ltab:'outlet'}}
+function defaults(){return{v:3,device:null,pinHash:null,cache:{outlet:null,client:null,menu:[]},cart:{},qType:'Dine-in',qPay:'Cash',tables:[],bookings:[],orders:[],seq:{token:1,kot:1,inv:1,fy:fyNow(),day:today(),bk:1},lastSync:0,syncErr:'',ltab:'outlet',logs:[]}}
 let S;
 try{S=JSON.parse(localStorage.getItem(K))}catch(e){}
-S=Object.assign(defaults(),S||{});S.seq=Object.assign(defaults().seq,S.seq||{});S.cache=Object.assign(defaults().cache,S.cache||{});
-let saveWarned=false;
-const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){if(!saveWarned){saveWarned=true;toast('This browser is not saving data on the device.')}}};
+S=Object.assign(defaults(),S||{});S.seq=Object.assign(defaults().seq,S.seq||{});S.cache=Object.assign(defaults().cache,S.cache||{});if(!Array.isArray(S.logs))S.logs=[];
+let storageBad=false;
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(S));if(storageBad){storageBad=false;renderBanners()}}catch(e){if(!storageBad){storageBad=true;try{log('error','storage','Could not save data on this device: '+errMsg(e),{size_kb:Math.round(JSON.stringify(S).length/512)})}catch(_){}renderBanners()}}};
 let MI={};const rebuild=()=>{MI=Object.fromEntries((S.cache.menu||[]).map(x=>[x.id,x]))};rebuild();
 const OS=()=>Object.assign({fd:false,indoor:0,terrace:0,gst:5,svcPct:0},(S.cache.outlet&&S.cache.outlet.settings)||{});
 const CS=()=>Object.assign({footer:'Thank you! Visit again.',discMax:20,mgrCancel:true},(S.cache.client&&S.cache.client.settings)||{});
@@ -402,27 +454,35 @@ const cats=list=>[...new Set(list.map(x=>x.cat))];
 const tint=(c,list)=>TINTS[Math.max(0,cats(list||S.cache.menu||[]).indexOf(c))%TINTS.length];
 
 /* ================= sync ================= */
-let syncing=false;
+let syncing=false,syncStart=0;
 async function sync(manual){
-  if(!S.device||!sb||syncing)return;
+  if(!S.device||!sb)return;
+  if(syncing){if(Date.now()-syncStart<60000)return;syncing=false;log('warn','sync','Sync was stuck for over a minute and was restarted')}
   if(!navigator.onLine&&!manual){renderSync();return}
-  syncing=true;renderSync();
+  syncing=true;syncStart=Date.now();renderSync();
   try{
     for(let round=0;round<20;round++){
-      const pend=S.orders.filter(o=>!o.sy).slice(0,100);
-      const {data,error}=await sb.rpc('device_sync',{p_token:S.device.token,p_orders:pend});
+      const pend=S.orders.filter(o=>!o.sy&&!o.bad).slice(0,100);
+      const logs=S.logs.filter(l=>!l.sent).slice(0,50);
+      const le=lastErr();
+      const info={v:VERSION,pending:pendingCount(),failed:failedCount(),ua:navigator.userAgent.slice(0,200),last_error:le?le.msg:'',last_error_t:le?le.t:''};
+      const {data,error}=await tq(sb.rpc('device_sync',{p_token:S.device.token,p_orders:pend,p_logs:logs.map(l=>({t:l.t,level:l.level,kind:l.kind,msg:l.msg,detail:Object.assign({},l.detail,l.n>1?{n:l.n,last:l.tl}:{})})),p_info:info}),25000);
       if(error)throw error;
-      const saved=new Set(data.saved||[]);S.orders.forEach(o=>{if(saved.has(o.inv))o.sy=1});
+      logs.forEach(l=>l.sent=1);
+      const saved=new Set(data.saved||[]);S.orders.forEach(o=>{if(saved.has(o.inv)){o.sy=1;delete o.bad}});
+      (data.rejected||[]).forEach(r=>{const o=S.orders.find(x=>x.inv===r.inv);if(o)o.bad=String(r.error||'Rejected by server').slice(0,200)});
       (data.cancelled||[]).forEach(inv=>{const o=S.orders.find(x=>x.inv===inv);if(o&&o.st!=='cancelled'){o.st='cancelled';o.reason=o.reason||'Cancelled by admin';o.sy=1}});
       applyServer(data);
-      S.lastSync=Date.now();S.syncErr='';save();
-      if(!S.orders.some(o=>!o.sy))break;
+      if(data.now){const skew=Math.abs(+data.now-Date.now());const bad=skew>5*MIN;if(bad&&!clockBad)log('warn','clock','Device clock is off by about '+Math.round(skew/MIN)+' min');clockBad=bad}
+      S.lastSync=Date.now();S.syncErr='';prune();save();
+      if(!S.orders.some(o=>!o.sy&&!o.bad)&&!S.logs.some(l=>!l.sent))break;
     }
-    if(manual)toast('Synced');
-  }catch(e){S.syncErr=errMsg(e);save();
-    if(/not registered|deactivated/i.test(S.syncErr)){deviceRevoked();return}
-    if(manual)toast('Sync failed: '+S.syncErr)}
-  finally{syncing=false;renderSync();if(ui.role==='outlet'&&$('modal').hidden&&ui.view!=='qsr')renderView()}
+    if(manual)toast(failedCount()?'Synced, but '+failedCount()+' bill(s) were rejected':'Synced');
+  }catch(e){const m=errMsg(e);S.syncErr=m;
+    if(/not registered|deactivated/i.test(m)){syncing=false;deviceRevoked();return}
+    log(isNet(e)?'warn':'error',isNet(e)?'network':'sync','Sync failed: '+m,{waiting:pendingCount()});save();
+    if(manual)toast('Sync failed: '+m)}
+  finally{syncing=false;renderSync();if(ui.role==='outlet'&&$('modal').hidden&&ui.view==='today')renderToday()}
 }
 function applyServer(data){
   const before=JSON.stringify([OS().indoor,OS().terrace]);
@@ -434,16 +494,17 @@ function applyServer(data){
   if(ui.role==='outlet')renderHeader();
 }
 function deviceRevoked(){S.device=null;S.pinHash=null;save();ui.role=null;closeModal();render();toast('This device was deactivated by the admin. Register it again with a new code.')}
-function pendingCount(){return S.orders.filter(o=>!o.sy).length}
+function pendingCount(){return S.orders.filter(o=>!o.sy&&!o.bad).length}
 function renderSync(){const el=$('syncChip');if(!el)return;const p=pendingCount();
   let cls='',txt;
   if(syncing)txt='Syncing…';
   else if(!navigator.onLine){cls='warn';txt='Offline · '+p+' waiting'}
   else if(S.syncErr){cls='err';txt='Sync problem · '+p+' waiting'}
+  else if(failedCount()){cls='err';txt=failedCount()+' rejected'}
   else txt=p?p+' waiting':'Synced '+ago(S.lastSync);
-  el.className='sync '+cls;el.innerHTML='<i></i>'+esc(txt);el.title=S.syncErr||''}
+  el.className='sync '+cls;el.innerHTML='<i></i>'+esc(txt);el.title=S.syncErr||'';renderBanners()}
 setInterval(()=>sync(false),30000);
-addEventListener('online',()=>sync(false));addEventListener('offline',renderSync);
+addEventListener('online',()=>{log('info','network','Internet connection came back');sync(false)});addEventListener('offline',()=>{log('info','network','Internet connection lost');renderSync()});
 
 /* ================= menu grid (outlet) ================= */
 function chips(scope){return['All',...cats(liveMenu())].map(c=>'<button data-act="cat" data-scope="'+scope+'" data-c="'+esc(c)+'" aria-pressed="'+(ui[scope].cat===c)+'">'+esc(c)+'</button>').join('')}
@@ -541,9 +602,10 @@ function renderToday(){
   const net=paid.reduce((s,o)=>s+o.c.tot,0);const pay={Cash:0,UPI:0,Card:0};paid.forEach(o=>pay[o.pay]=(pay[o.pay]||0)+o.c.tot);
   const mx=Math.max(1,...Object.values(pay));const p=pendingCount();
   $('todayBody').innerHTML='<div class="kpis"><div class="kpi main"><span class="lbl">Net sales</span><b>'+inr(net)+'</b></div><div class="kpi"><span class="lbl">Bills</span><b>'+paid.length+'</b></div><div class="kpi"><span class="lbl">Cancelled</span><b>'+can.length+'</b></div><div class="kpi"><span class="lbl">Waiting to sync</span><b>'+p+'</b><span class="sm mut">Last sync '+ago(S.lastSync)+'</span></div></div>'+
-   (S.syncErr?'<p class="sm" style="color:#a3231e">Sync problem: '+esc(S.syncErr)+'</p>':'')+
+   
    '<div class="cols"><div class="box"><h3>Payment split</h3>'+Object.entries(pay).map(([k,v])=>'<div class="hb"><span>'+k+'</span><i style="width:'+(v/mx*100)+'%"></i><b>'+inr(v)+'</b></div>').join('')+'</div></div>'+
-   '<div class="box"><h3>Bills today ('+all.length+')</h3>'+(all.length?'<div class="scroll"><table class="bills"><thead><tr><th>Bill no</th><th>Time</th><th>Order</th><th>Payment</th><th class="r">Amount</th><th>Status</th><th></th></tr></thead><tbody>'+all.map(o=>'<tr class="'+(o.st==='cancelled'?'x':'')+'"><td>'+esc(o.inv)+'</td><td>'+hm(o.t)+'</td><td>'+(o.mode==='Table'?esc(o.table):'Token '+o.token+' · '+esc(o.type))+'</td><td>'+esc(o.pay)+'</td><td class="r amt">'+inr(o.c.tot)+'</td><td><span class="st'+(o.st==='cancelled'?' c':'')+'" title="'+esc(o.reason||'')+'">'+(o.st==='cancelled'?'Cancelled':'Paid')+'</span> '+(o.sy?'':'<span class="st w">Not synced</span>')+'</td><td><button data-act="reprint" data-inv="'+esc(o.inv)+'">Reprint</button> '+(o.st==='paid'&&CS().mgrCancel?'<button class="dng" data-act="cancelBill" data-inv="'+esc(o.inv)+'">Cancel</button>':'')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="mut">No bills yet today.</p>')+'</div>';
+   '<div class="box"><h3>Bills today ('+all.length+')</h3>'+(all.length?'<div class="scroll"><table class="bills"><thead><tr><th>Bill no</th><th>Time</th><th>Order</th><th>Payment</th><th class="r">Amount</th><th>Status</th><th></th></tr></thead><tbody>'+all.map(o=>'<tr class="'+(o.st==='cancelled'?'x':'')+'"><td>'+esc(o.inv)+'</td><td>'+hm(o.t)+'</td><td>'+(o.mode==='Table'?esc(o.table):'Token '+o.token+' · '+esc(o.type))+'</td><td>'+esc(o.pay)+'</td><td class="r amt">'+inr(o.c.tot)+'</td><td><span class="st'+(o.st==='cancelled'?' c':'')+'" title="'+esc(o.reason||'')+'">'+(o.st==='cancelled'?'Cancelled':'Paid')+'</span> '+(o.bad?'<span class="st c" title="'+esc(o.bad)+'">Rejected</span>':o.sy?'':'<span class="st w">Not synced</span>')+'</td><td><button data-act="reprint" data-inv="'+esc(o.inv)+'">Reprint</button> '+(o.st==='paid'&&CS().mgrCancel?'<button class="dng" data-act="cancelBill" data-inv="'+esc(o.inv)+'">Cancel</button>':'')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="mut">No bills yet today.</p>')+'</div>'+
+   '<div class="box" style="margin-top:18px"><h3>Device and support</h3><div class="sm" style="display:grid;gap:4px;margin-bottom:12px">'+diagRows().map(([k,v])=>'<div><span class="mut">'+esc(k)+':</span> '+esc(v)+'</div>').join('')+'</div><div class="btns"><button data-act="syncNow">Sync now</button>'+(failedCount()?'<button data-act="retryFailed">Retry rejected bills</button>':'')+'<button data-act="copyDiag">Copy support info</button><button data-act="reloadApp">Reload app</button></div><p class="sm mut" style="margin:10px 0 0">This device keeps '+RETAIN_DAYS+' days of synced bills. Older bills are in the admin’s Reports.</p></div>';
 }
 function dayEndTk(d){const all=dayOrders(d),paid=all.filter(o=>o.st==='paid'),can=all.filter(o=>o.st==='cancelled');
   const sum=f=>paid.reduce((s,o)=>s+f(o),0);const pay={};paid.forEach(o=>pay[o.pay]=(pay[o.pay]||0)+o.c.tot);
@@ -552,25 +614,26 @@ function dayEndTk(d){const all=dayOrders(d),paid=all.filter(o=>o.st==='paid'),ca
 
 /* ================= admin console ================= */
 const O={user:null,client:null,outlets:[],devices:[],menu:[],rep:null,bills:[]};
-async function q(p){const {data,error}=await p;if(error)throw error;return data}
+async function q(p,ms){const {data,error}=await tq(p,ms);if(error){if(ui.role==='owner'&&isAuthErr(error))authExpired();throw error}return data}
 async function ownerLoad(){
   O.client=await q(sb.rpc('ensure_client',{p_name:'My business'}));
-  const [outs,devs]=await Promise.all([q(sb.from('outlets').select('*').order('code',{ascending:true})),q(sb.from('devices').select('id,outlet_id,name,active,last_seen,created_at').order('created_at',{ascending:true}))]);
+  const [outs,devs]=await Promise.all([q(sb.from('outlets').select('*').order('code',{ascending:true})),q(sb.from('devices').select('id,outlet_id,name,active,last_seen,created_at,app_version,pending,failed,last_error,last_error_at').order('created_at',{ascending:true}))]);
   O.outlets=outs||[];O.devices=devs||[];
 }
 async function ownerMenuLoad(){O.menu=(await q(sb.from('menu_items').select('*').eq('client_id',O.client.id).eq('deleted',false).order('sort',{ascending:true})))||[]}
 const CSo=()=>Object.assign({footer:'Thank you! Visit again.',discMax:20,mgrCancel:true},(O.client&&O.client.settings)||{});
 const outletById=id=>O.outlets.find(o=>o.id===id)||{};
-function devHealth(oid){const ds=O.devices.filter(d=>d.outlet_id===oid&&d.active);if(!ds.length)return{cls:'w',t:'No device'};const last=Math.max(...ds.map(d=>d.last_seen?new Date(d.last_seen).getTime():0));const m=(Date.now()-last)/MIN;return m<15?{cls:'',t:'Online'}:{cls:m<180?'w':'c',t:'Seen '+ago(last)}}
+function devStatus(d){if(!d.active)return{cls:'c',t:'Deactivated'};const m=d.last_seen?(Date.now()-new Date(d.last_seen))/MIN:1e9;let h=m<15?{cls:'',t:'Online'}:{cls:m<180?'w':'c',t:'Seen '+ago(d.last_seen)};if(d.failed>0)h={cls:'c',t:d.failed+' rejected · '+h.t};else if(d.pending>0&&m>=15)h.t+=' · '+d.pending+' waiting';return h}
+function devHealth(oid){const ds=O.devices.filter(d=>d.outlet_id===oid&&d.active);if(!ds.length)return{cls:'w',t:'No device'};if(ds.some(d=>d.failed>0))return{cls:'c',t:'Rejected bills'};const last=Math.max(...ds.map(d=>d.last_seen?new Date(d.last_seen).getTime():0));const m=(Date.now()-last)/MIN;return m<15?{cls:'',t:'Online'}:{cls:m<180?'w':'c',t:'Seen '+ago(last)}}
 
 async function renderDash(){
   $('dashTitle').textContent='Today · '+new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'});
-  try{const r=await q(sb.rpc('report_summary',{p_from:today(),p_to:today(),p_outlet:null}));
+  try{const [r,errs]=await Promise.all([q(sb.rpc('report_summary',{p_from:today(),p_to:today(),p_outlet:null})),q(sb.from('app_logs').select('id').eq('level','error').gte('occurred_at',new Date(Date.now()-864e5).toISOString()).limit(500)).catch(()=>null)]);const nErr=errs?errs.length:'—';
     const by=Object.fromEntries((r.by_outlet||[]).map(x=>[x.id,x]));
     const mx=Math.max(1,...(r.by_outlet||[]).map(x=>+x.net));
-    $('dashBody').innerHTML='<div class="kpis"><div class="kpi main"><span class="lbl">Net sales, all stores</span><b>'+inr(r.net)+'</b></div><div class="kpi"><span class="lbl">Bills</span><b>'+r.bills+'</b></div><div class="kpi"><span class="lbl">Average bill</span><b>'+inr(r.bills?r.net/r.bills:0)+'</b></div><div class="kpi"><span class="lbl">Stores</span><b>'+O.outlets.filter(o=>o.active).length+'</b></div><div class="kpi"><span class="lbl">Cancelled</span><b>'+r.cancelled+' · '+inr(r.cancelled_amt)+'</b></div></div>'+
+    $('dashBody').innerHTML='<div class="kpis"><div class="kpi main"><span class="lbl">Net sales, all stores</span><b>'+inr(r.net)+'</b></div><div class="kpi"><span class="lbl">Bills</span><b>'+r.bills+'</b></div><div class="kpi"><span class="lbl">Average bill</span><b>'+inr(r.bills?r.net/r.bills:0)+'</b></div><div class="kpi"><span class="lbl">Stores</span><b>'+O.outlets.filter(o=>o.active).length+'</b></div><div class="kpi"><span class="lbl">Cancelled</span><b>'+r.cancelled+' · '+inr(r.cancelled_amt)+'</b></div><div class="kpi"'+(nErr>0?' style="background:#fde8e6"':'')+'><span class="lbl">Problems, last 24 h</span><b>'+nErr+'</b>'+(nErr>0?'<button class="linkb" data-act="view" data-v="support">See Support</button>':'')+'</div></div>'+
     (O.outlets.length?'<div class="cols"><div class="box"><h3>Sales by store</h3>'+(r.by_outlet||[]).map(x=>'<div class="hb"><span>'+esc(x.code)+' · '+esc(x.city||x.name)+'</span><i style="width:'+(x.net/mx*100)+'%"></i><b>'+inr(x.net)+' · '+x.bills+'</b></div>').join('')+'</div><div class="box"><h3>Store devices</h3><ul class="cl health">'+O.outlets.filter(o=>o.active).map(o=>{const h=devHealth(o.id);return'<li><span><b>'+esc(o.code)+'</b> · '+esc(o.name)+'</span><span class="st '+h.cls+'">'+esc(h.t)+'</span><b>'+inr((by[o.id]||{}).net)+'</b></li>'}).join('')+'</ul></div></div>':'<div class="box"><h3>Start here</h3><p>Add your first store, then register its device with a pairing code.</p><button class="pri" data-act="goOutlets">Go to Stores</button></div>');
-  }catch(e){$('dashBody').innerHTML='<div class="empty">Could not load: '+esc(errMsg(e))+'</div>'}
+  }catch(e){$('dashBody').innerHTML='<div class="empty">Could not load: '+esc(errMsg(e))+'<br><button class="pri" data-act="refresh" style="margin-top:10px">Try again</button></div>'}
 }
 function renderOutlets(){
   $('outletsBody').innerHTML=O.outlets.length?'<div class="ocards">'+O.outlets.map(o=>{const ds=O.devices.filter(d=>d.outlet_id===o.id);const s=o.settings||{};
@@ -596,7 +659,7 @@ function outletForm(id){const o=id?outletById(id):{code:'',name:'',address:'',ci
     if(pin&&!/^\d{4,6}$/.test(pin)){toast('PIN must be 4 to 6 digits');return}
     const row={name:$('fName').value.trim(),address:$('fAddr').value.trim(),city:$('fCity').value.trim(),state:$('fState').value.trim(),gstin:$('fGst').value.trim().toUpperCase(),phone:$('fPhone').value.trim(),manager_name:$('fMgr').value.trim(),
       settings:{gst:Math.min(28,Math.max(0,+$('fTax').value||0)),svcPct:Math.min(20,Math.max(0,+$('fSvc').value||0)),fd:$('fFd').checked,indoor:Math.min(60,Math.max(0,parseInt($('fIn').value)||0)),terrace:Math.min(60,Math.max(0,parseInt($('fTer').value)||0))}};
-    ui.busy=true;try{let oid=id;
+    ui.busy=true;ui.busySince=Date.now();try{let oid=id;
       if(id)await q(sb.from('outlets').update(row).eq('id',id));
       else{const r=await q(sb.from('outlets').insert({...row,code,client_id:O.client.id}).select().single());oid=r.id}
       if(pin)await q(sb.rpc('set_manager_pin',{p_outlet:oid,p_pin:pin}));
@@ -622,7 +685,7 @@ function itemForm(id){const m=id?O.menu.find(x=>x.id===id):null;const x=m?{name:
   $('itF').addEventListener('submit',async e=>{e.preventDefault();if(ui.busy)return;
     const v={id:id||('i'+Date.now().toString(36)+Math.random().toString(36).slice(2,5)),name:$('iN').value.trim(),cat:$('iC').value.trim()||'Other',p:Math.max(0,r2(+$('iP').value||0)),veg:$('iV').value==='1',art:$('iA').value,a:okCol($('iCol').value),on:$('iOn').checked};
     if(!v.name){toast('Enter a name');return}
-    ui.busy=true;try{await q(sb.from('menu_items').upsert(menuRow(v,m?m.sort:O.menu.length)));await ownerMenuLoad();closeModal();renderOMenu();toast('Saved '+v.name)}catch(err){toast(errMsg(err))}finally{ui.busy=false}});
+    ui.busy=true;ui.busySince=Date.now();try{await q(sb.from('menu_items').upsert(menuRow(v,m?m.sort:O.menu.length)));await ownerMenuLoad();closeModal();renderOMenu();toast('Saved '+v.name)}catch(err){toast(errMsg(err))}finally{ui.busy=false}});
 }
 function cleanMenu(arr){if(!Array.isArray(arr))throw 0;const seen=new Set();return arr.filter(x=>x&&typeof x.name==='string'&&isFinite(+(x.p??x.price))).map((x,i)=>{let id=String(x.id||'m'+i).replace(/[^\w-]/g,'').slice(0,20)||'m'+i;while(seen.has(id))id+='x';seen.add(id);return{id,name:x.name.slice(0,50),cat:String(x.cat||'Other').slice(0,30),p:Math.max(0,r2(+(x.p??x.price))),veg:x.veg!==false,art:ARTS[x.art]?x.art:'roll',a:okCol(x.a||x.color),on:(x.on??x.on_sale)!==false}})}
 
@@ -643,7 +706,19 @@ async function renderORep(){
     '<div class="box"><h3>Payment split</h3>'+bars(r.by_pay)+(days.length>1?'<h3 style="margin-top:16px">By day</h3>'+days.map(x=>'<div class="hb"><span>'+esc(String(x.day).split('-').reverse().join('/'))+'</span><i style="width:'+(x.net/mxd*100)+'%"></i><b>'+inr(x.net)+'</b></div>').join(''):'')+'</div>'+
     '<div class="box"><h3>Top items</h3>'+(top.map(x=>'<div class="hb"><span>'+esc(x.name)+'</span><i style="width:'+(x.amt/mxi*100)+'%"></i><b>'+(+x.qty)+' · '+inr(x.amt)+'</b></div>').join('')||'<p class="mut">No sales.</p>')+'</div></div>'+
     '<div class="box"><h3>Bills'+(O.bills.length>=300?' (latest 300 — export CSV for all)':' ('+O.bills.length+')')+'</h3>'+(O.bills.length?'<div class="scroll"><table class="bills"><thead><tr><th>Bill no</th><th>Store</th><th>Date</th><th>Order</th><th>Payment</th><th class="r">Amount</th><th>Status</th><th></th></tr></thead><tbody>'+O.bills.map(b=>'<tr class="'+(b.status==='cancelled'?'x':'')+'"><td>'+esc(b.inv)+'</td><td>'+esc(outletById(b.outlet_id).code||'')+'</td><td>'+dmy(b.billed_at)+' '+hm(b.billed_at)+'</td><td>'+(b.mode==='Table'?esc(b.table_ref):'Token '+esc(b.token)+' · '+esc(b.order_type))+'</td><td>'+esc(b.pay)+'</td><td class="r amt">'+inr(b.total)+'</td><td><span class="st'+(b.status==='cancelled'?' c':'')+'" title="'+esc(b.cancel_reason||'')+'">'+(b.status==='cancelled'?'Cancelled':'Paid')+'</span></td><td>'+(b.status==='paid'?'<button class="dng" data-act="oCancel" data-id="'+b.id+'" data-inv="'+esc(b.inv)+'">Cancel</button>':'')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="mut">No bills in this period.</p>')+'</div>';
-  }catch(e){$('repBody').innerHTML='<div class="empty">Could not load: '+esc(errMsg(e))+'</div>'}
+  }catch(e){$('repBody').innerHTML='<div class="empty">Could not load: '+esc(errMsg(e))+'<br><button class="pri" data-act="runRep" style="margin-top:10px">Try again</button></div>'}
+}
+async function renderSupport(){
+  const sel=$('supStore'),cur=sel.value;sel.innerHTML='<option value="">All stores</option>'+O.outlets.map(o=>'<option value="'+o.id+'"'+(o.id===cur?' selected':'')+'>'+esc(o.code)+' · '+esc(o.name)+'</option>').join('');
+  const lv=$('supLevel').value,so=sel.value;$('supBody').innerHTML='<div class="empty">Loading…</div>';
+  try{await ownerLoad();
+    let lq=sb.from('app_logs').select('*').gte('occurred_at',new Date(Date.now()-7*864e5).toISOString()).order('occurred_at',{ascending:false}).limit(300);
+    if(lv)lq=lq.eq('level',lv);if(so)lq=lq.eq('outlet_id',so);
+    O.logs=(await q(lq))||[];
+    const devs=O.devices.filter(d=>!so||d.outlet_id===so);const devName=id=>{const d=O.devices.find(x=>x.id===id);return d?d.name:''};
+    $('supBody').innerHTML='<div class="box" style="margin-bottom:18px"><h3>Devices ('+devs.length+')</h3>'+(devs.length?'<div class="scroll"><table class="bills"><thead><tr><th>Store</th><th>Device</th><th>Status</th><th>Version</th><th class="r">Waiting</th><th class="r">Rejected</th><th>Last problem</th></tr></thead><tbody>'+devs.map(d=>{const h=devStatus(d);return'<tr><td>'+esc(outletById(d.outlet_id).code||'')+'</td><td>'+esc(d.name)+'</td><td><span class="st '+h.cls+'">'+esc(h.t)+'</span></td><td>'+esc(d.app_version||'—')+'</td><td class="r">'+(d.pending||0)+'</td><td class="r">'+(d.failed||0)+'</td><td style="white-space:normal;min-width:16em">'+(d.last_error?esc(d.last_error)+' <span class="sm mut">· '+ago(d.last_error_at)+'</span>':'<span class="mut">None</span>')+'</td></tr>'}).join('')+'</tbody></table></div>':'<p class="mut">No devices registered.</p>')+'</div>'+
+    '<div class="box"><h3>Problem log, last 7 days ('+O.logs.length+')</h3>'+(O.logs.length?'<div class="scroll"><table class="bills"><thead><tr><th>Time</th><th>Store</th><th>From</th><th>Type</th><th>Level</th><th>Message</th><th></th></tr></thead><tbody>'+O.logs.map((l,i)=>'<tr><td>'+dmy(l.occurred_at)+' '+hm(l.occurred_at)+'</td><td>'+esc(outletById(l.outlet_id).code||'—')+'</td><td>'+esc(l.source==='device'?(devName(l.device_id)||'Device'):l.source==='server'?'Server':'Admin panel')+'</td><td>'+esc(l.kind)+'</td><td><span class="st '+(l.level==='error'?'c':l.level==='warn'?'w':'')+'">'+esc(l.level)+'</span></td><td style="white-space:normal;min-width:18em">'+esc(l.message)+(l.detail&&l.detail.n>1?' <b>×'+esc(l.detail.n)+'</b>':'')+'</td><td><button data-act="logDetail" data-i="'+i+'">Details</button></td></tr>').join('')+'</tbody></table></div>':'<p class="mut">No problems logged in the last 7 days.</p>')+'</div>';
+  }catch(e){$('supBody').innerHTML='<div class="empty">Could not load: '+esc(errMsg(e))+'<br><button class="pri" data-act="supRefresh" style="margin-top:10px">Try again</button></div>'}
 }
 function fillOset(){const s=CSo();$('oName').value=O.client.name||'';$('oFooter').value=s.footer;$('oDisc').value=s.discMax;$('oCancel').checked=!!s.mgrCancel;$('oEmail').textContent='Signed in as '+(O.user&&O.user.email||'')}
 
@@ -665,24 +740,26 @@ function renderLogin(){
   $('lBody').innerHTML=h;
   const f=$('lBody').querySelector('input');if(f)setTimeout(()=>{try{f.focus()}catch(e){}},50);
 }
-async function ownerLogin(email,pass){if(ui.busy)return;ui.busy=true;
-  try{const {data,error}=await sb.auth.signInWithPassword({email,password:pass});if(error)throw error;O.user=data.user;await enterOwner()}
-  catch(e){toast(/invalid/i.test(errMsg(e))?'Wrong email or password':errMsg(e))}finally{ui.busy=false}}
-async function enterOwner(){try{await ownerLoad();ui.role='owner';ui.view='dash';render()}catch(e){toast('Could not open the console: '+errMsg(e))}}
-async function pair(code,name){if(ui.busy)return;if(!sb){toast('Connect to the internet to register this device');return}ui.busy=true;
+async function ownerLogin(email,pass){if(ui.busy)return;ui.busy=true;ui.busySince=Date.now();
+  try{const {data,error}=await tq(sb.auth.signInWithPassword({email,password:pass}));if(error)throw error;O.user=data.user;await enterOwner()}
+  catch(e){if(/invalid/i.test(errMsg(e)))toast('Wrong email or password');else{log(isNet(e)?'warn':'error',isNet(e)?'network':'auth','Admin login failed: '+errMsg(e));toast(isNet(e)?'Cannot reach the server. Check the internet and try again.':errMsg(e))}}finally{ui.busy=false}}
+async function enterOwner(){try{await ownerLoad();ui.role='owner';ui.view='dash';render()}catch(e){log(isNet(e)?'warn':'error',isNet(e)?'network':'app','Could not open the admin panel: '+errMsg(e));toast('Could not open the admin panel: '+errMsg(e))}}
+async function pair(code,name){if(ui.busy)return;if(!sb){toast('Connect to the internet to register this device');return}ui.busy=true;ui.busySince=Date.now();
   try{const r=await q(sb.rpc('pair_device',{p_code:code.trim().toUpperCase(),p_name:name}));
     S.device={token:r.token,id:r.device_id,outlet_id:r.outlet_id,code:r.code};S.pinHash=null;S.orders=[];S.tables=[];S.cart={};S.lastSync=0;S.syncErr='';save();
     await sync(true);renderLogin();toast('Device registered to '+r.code)}
-  catch(e){toast(errMsg(e))}finally{ui.busy=false}}
-async function outletLogin(pin){if(ui.busy)return;ui.busy=true;
-  try{let ok=false;const h=await hashPin(pin,S.device.token);
-    if(sb&&navigator.onLine){const {data,error}=await sb.rpc('device_check_pin',{p_token:S.device.token,p_pin:pin});
-      if(error){if(/not registered|deactivated/i.test(errMsg(error))){deviceRevoked();return}ok=S.pinHash===h}
-      else ok=!!data;if(ok){S.pinHash=h;save()}}
-    else ok=!!S.pinHash&&S.pinHash===h;
-    if(!ok){toast(S.pinHash||navigator.onLine?'Wrong PIN':'First login needs internet');$('lPin').value='';return}
+  catch(e){log(isNet(e)?'warn':'error',isNet(e)?'network':'auth','Device registration failed: '+errMsg(e));toast(isNet(e)?'Cannot reach the server. Check the internet and try again.':errMsg(e))}finally{ui.busy=false}}
+async function outletLogin(pin){if(ui.busy)return;ui.busy=true;ui.busySince=Date.now();
+  try{let ok=false,checked=false;const h=await hashPin(pin,S.device.token);
+    if(sb&&navigator.onLine){try{const {data,error}=await tq(sb.rpc('device_check_pin',{p_token:S.device.token,p_pin:pin}),10000);
+        if(error){if(/not registered|deactivated/i.test(errMsg(error))){deviceRevoked();return}throw error}
+        ok=!!data;checked=true;if(ok){S.pinHash=h;save()}}
+      catch(e){log('warn','network','PIN check could not reach the server, used offline check: '+errMsg(e))}}
+    if(!checked)ok=!!S.pinHash&&S.pinHash===h;
+    if(!ok){toast(S.pinHash||checked?'Wrong PIN':'The first login on this device needs internet');$('lPin').value='';return}
     ui.role='outlet';ui.mgr=(S.cache.outlet&&S.cache.outlet.manager_name)||'Manager';ui.view='qsr';if(!S.tables.length)buildTables();render();sync(false);
-  }finally{ui.busy=false}}
+  }catch(e){log('error','app','Store login failed: '+errMsg(e));toast('Login failed: '+errMsg(e))}
+  finally{ui.busy=false}}
 
 /* ================= shared modals ================= */
 let lastFocus=null;
@@ -701,7 +778,7 @@ function bookingForm(tid,bid){
    '<div class="fld"><label for="bTb">Table</label><select id="bTb"><option value="">Assign later</option>'+free.map(t=>'<option value="'+t.id+'" '+(t.id===tid?'selected':'')+'>'+t.id+' · '+esc(t.sec)+'</option>').join('')+'</select></div><button class="pri big" type="submit">Save booking</button></form>',true);
   $('bkF').addEventListener('submit',e=>{e.preventDefault();
     const tb=$('bTb').value;let bk=b;
-    if(!bk){bk={id:'B'+S.seq.bk++,name:$('bN').value.trim()||'Guest',phone:$('bP').value.trim(),time:$('bT').value,pax:+$('bX').value||2,table:'',status:'reserved'};S.bookings.push(bk)}
+    if(!bk){bk={id:'B'+S.seq.bk++,name:$('bN').value.trim()||'Guest',phone:$('bP').value.trim(),time:$('bT').value,pax:+$('bX').value||2,table:'',status:'reserved',day:today()};S.bookings.push(bk)}
     if(tb){const t=S.tables.find(x=>x.id===tb);bk.table=tb;t.status='reserved';t.bk=bk.id}
     closeModal();save();renderFD();toast('Booking saved for '+bk.name)});
 }
@@ -712,8 +789,8 @@ function menuSheet(){const t=S.tables.find(x=>x.id===ui.sel);ui.menuOpen=true;
 function renderMenuSheet(){const t=S.tables.find(x=>x.id===ui.sel);$('fChips').innerHTML=chips('f');$('fMenu').innerHTML=menu('f',t.draft);const n=cnt(t.draft);$('mDone').textContent=n?'Done · '+n+' to send':'Done'}
 
 /* ================= render ================= */
-const NAV={outlet:()=>[['qsr','Counter']].concat(OS().fd?[['fd','Tables']]:[]).concat([['today','Today']]),owner:()=>[['dash','Dashboard'],['outlets','Stores'],['omenu','Menu'],['orep','Reports'],['oset','Settings']]};
-const VIEWS=['qsr','fd','today','dash','outlets','omenu','orep','oset'];
+const NAV={outlet:()=>[['qsr','Counter']].concat(OS().fd?[['fd','Tables']]:[]).concat([['today','Today']]),owner:()=>[['dash','Dashboard'],['outlets','Stores'],['omenu','Menu'],['orep','Reports'],['support','Support'],['oset','Settings']]};
+const VIEWS=['qsr','fd','today','dash','outlets','omenu','orep','support','oset'];
 function renderHeader(){
   if(!ui.role)return;
   const o=S.cache.outlet;
@@ -724,7 +801,7 @@ function renderHeader(){
   else $('hRight').innerHTML='<div><b>'+esc(O.user&&O.user.email||'')+'</b>Admin</div><button class="out" data-act="logout">Log out</button>';
 }
 function renderView(){
-  ({qsr:renderQSR,fd:renderFD,today:renderToday,dash:renderDash,outlets:renderOutlets,omenu:async()=>{if(!O.menu.length)try{await ownerMenuLoad()}catch(e){toast(errMsg(e))}renderOMenu()},orep:()=>{repInit();renderORep()},oset:fillOset})[ui.view]();
+  ({qsr:renderQSR,fd:renderFD,today:renderToday,dash:renderDash,outlets:renderOutlets,omenu:async()=>{if(!O.menu.length)try{await ownerMenuLoad()}catch(e){toast(errMsg(e))}renderOMenu()},orep:()=>{repInit();renderORep()},support:renderSupport,oset:fillOset})[ui.view]();
 }
 function render(){
   const inApp=!!ui.role;$('login').hidden=inApp;$('hdr').hidden=!inApp;
@@ -732,6 +809,7 @@ function render(){
   VIEWS.forEach(v=>{$('v-'+v).hidden=!inApp||ui.view!==v});
   document.body.classList.toggle('qm',ui.view==='qsr'&&inApp);
   if(!(ui.view==='qsr'&&inApp))$('mbar').classList.remove('on');
+  renderBanners();
   if(!inApp){renderLogin();return}
   renderHeader();renderView();
 }
@@ -825,14 +903,35 @@ document.addEventListener('click',async e=>{
   case'changePass':{const p=$('oPass').value;if(p.length<8){toast('Use at least 8 characters');break}const {error}=await sb.auth.updateUser({password:p});if(error)throw error;$('oPass').value='';toast('Password changed');break}
   /* shared */
   case'close':closeModal();break;
-  case'print':document.body.dataset.pm=b.dataset.pm;try{window.print()}catch(err){toast('Printing is blocked here — open the app in Chrome to print')}setTimeout(()=>delete document.body.dataset.pm,1000);break;
+  case'copyDiag':copyDiag();break;
+  case'reloadApp':save();location.reload();break;
+  case'retryFailed':S.orders.forEach(o=>{delete o.bad});save();renderSync();await sync(true);if(ui.view==='today')renderToday();break;
+  case'dismissBanner':dismissed[b.dataset.id]=1;if(b.dataset.id==='crash')crashed=false;renderBanners();break;
+  case'supRefresh':renderSupport();break;
+  case'logDetail':{const l=O.logs[+b.dataset.i];if(l)openModal('<div class="sh"><h2>Problem details</h2><button data-act="close">Close</button></div><pre style="white-space:pre-wrap;font:12px/1.45 ui-monospace,monospace;background:var(--panel);padding:12px;border-radius:10px">'+esc(JSON.stringify(l,null,2))+'</pre>');break}
+  case'print':document.body.dataset.pm=b.dataset.pm;try{window.print()}catch(err){log('warn','print','Printing failed: '+errMsg(err));toast('Printing is blocked here — open the app in Chrome to print')}setTimeout(()=>delete document.body.dataset.pm,1000);break;
   case'copyTk':try{navigator.clipboard.writeText(tkText(ui.tickets)).then(()=>toast('Tickets copied'),()=>toast('Copy was blocked'))}catch(err){toast('Copy was blocked')}break;
-  }}catch(err){toast(errMsg(err))}
+  }}catch(err){log(isNet(err)?'warn':'error',isNet(err)?'network':'app','Action "'+a+'" failed: '+errMsg(err),{screen:ui.view});toast(isNet(err)?'Cannot reach the server. Check the internet and try again.':errMsg(err))}
 });
+
+/* ================= safety net ================= */
+function onCrash(kind,msg,detail){log('error',kind,msg,Object.assign({screen:ui.view||'login',role:ui.role||''},detail||{}));if(kind!=='network'){crashed=true;delete dismissed.crash;renderBanners()}}
+addEventListener('error',e=>{if(!e||!e.message||/ResizeObserver|^Script error/i.test(e.message))return;onCrash('app',e.message,{file:String(e.filename||'').split('/').pop(),line:e.lineno,col:e.colno,stack:String(e.error&&e.error.stack||'').slice(0,800)})});
+addEventListener('unhandledrejection',e=>{const r=e.reason;onCrash(isNet(r)?'network':'app',errMsg(r),{stack:String(r&&r.stack||'').slice(0,800)})});
+let beat=Date.now(),wasVisible=document.visibilityState==='visible';
+setInterval(()=>{const now=Date.now(),gap=now-beat-2000,vis=document.visibilityState==='visible';
+  if(gap>8000&&vis&&wasVisible)log('warn','hang','The app was unresponsive for about '+Math.round(gap/1000)+' s',{screen:ui.view});
+  beat=now;wasVisible=vis;
+  if(ui.busy&&ui.busySince&&now-ui.busySince>30000){ui.busy=false;log('warn','hang','An action took over 30 s and was released',{screen:ui.view});toast('That took too long. Please try again.')}
+  if(syncing&&now-syncStart>60000){syncing=false;log('warn','sync','Sync was stuck for over a minute and was reset');renderSync()}
+},2000);
+if(!sb)log('warn','network','Server library did not load (offline or blocked)');
+try{const n=prune();if(n)save()}catch(e){}
+try{if(lsKB()>3000)log('warn','storage','Data on this device is '+lsKB()+' KB, close to the browser limit');if(navigator.storage&&navigator.storage.estimate)navigator.storage.estimate().then(e=>{if(e.quota&&e.usage/e.quota>0.8)log('warn','storage','Device storage is '+Math.round(e.usage/e.quota*100)+'% full')}).catch(()=>{})}catch(e){}
 
 /* ================= start ================= */
 (async()=>{
-  if(sb){try{const {data}=await sb.auth.getSession();O.user=data&&data.session?data.session.user:null}catch(e){}}
+  if(sb){try{const {data}=await tq(sb.auth.getSession(),8000);O.user=data&&data.session?data.session.user:null}catch(e){log('warn','auth','Could not restore the admin login: '+errMsg(e))}}
   render();
   if(S.device)sync(false);
 })();
