@@ -650,7 +650,7 @@ function fillOset(){const s=CSo();$('oName').value=O.client.name||'';$('oFooter'
 /* ================= login ================= */
 function renderLogin(){
   const t=S.ltab||'outlet';$('tabOwner').setAttribute('aria-selected',t==='owner');$('tabOutlet').setAttribute('aria-selected',t==='outlet');
-  $('lNet').textContent=(sb?'':'Cannot reach the server right now. ')+(navigator.onLine?'':'You are offline. ')+'Version '+VERSION;
+  $('lNet').textContent=(sb?'':'Cannot reach the server right now. ')+(navigator.onLine?'':'You are offline. ')+'Version '+VERSION+' · powered by synckin.ai';
   let h='';
   if(t==='owner'){
     if(!sb)h='<p>The admin console needs an internet connection. Check the connection and reload.</p>';
