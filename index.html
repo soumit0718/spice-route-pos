@@ -383,7 +383,7 @@ function log(level,kind,msg,detail){try{msg=String(msg||'').slice(0,500);const n
     S.logs.unshift(l)}
   if(S.logs.length>300)S.logs.length=300;
   save()}catch(e){}}
-function lastErr(){return S.logs.find(l=>l.level==='error'||l.kind==='network')||null}
+function lastErr(){return S.logs.find(l=>l.level==='error'||l.level==='warn')||null}
 function failedCount(){return S.orders.filter(o=>o.bad).length}
 function prune(){const d=new Date();d.setDate(d.getDate()-(RETAIN_DAYS-1));const cut=ymd(d);const before=S.orders.length;
   S.orders=S.orders.filter(o=>!o.sy||o.bad||o.day>=cut);
