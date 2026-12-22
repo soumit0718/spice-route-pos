@@ -51,10 +51,12 @@ input[type=color]{padding:4px;width:64px}
 </style>
 <style>
 #banners{position:sticky;top:0;z-index:15}
+#envbar{background:#f2b705;color:#1c1916;text-align:center;font-weight:800;font-size:13px;padding:6px 12px}
 .bnr{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px max(16px,calc((100vw - 1400px)/2));font-weight:600;font-size:14px}
 .bnr.err{background:#3b0d0b;color:#fff}.bnr.warn{background:#fdf3d6;color:#5a4000}
 .bnr button{min-height:36px}.bnr.err button{background:#ffffff26;color:#fff}
 </style>
+<div id="envbar" hidden>TEST environment · not for real bills · data here is separate from the live stores</div>
 <div id="banners" aria-live="polite"></div>
 <section id="login" aria-label="Log in">
   <div class="lcard">
@@ -310,10 +312,20 @@ table.bills{width:100%;border-collapse:collapse;font-size:14px}
 <script>
 {
 /* ================= config ================= */
-const SB_URL='https://ymemrbmxpjhxwgcknmip.supabase.co';
-const SB_KEY='sb_publishable_YaPRzCoBaeO7JgSMatPs0w_Htk5oZmt';
-const K='spiceRoutePOS-v3';
-const VERSION='1.2';
+/* Two environments: the /test/ link uses the test database, every other link uses production. */
+const ENV=/\/test\//.test(location.pathname)?'test':'prod';
+const CFG={
+  test:{url:'https://ymemrbmxpjhxwgcknmip.supabase.co',key:'sb_publishable_YaPRzCoBaeO7JgSMatPs0w_Htk5oZmt'},
+  prod:{url:'https://gsflsotnedbfnepsgxpp.supabase.co',key:'sb_publishable_pUZiW0NCHG9pU_pPXvSDYw_hJZKQ7pk'}
+};
+const SB_URL=CFG[ENV].url, SB_KEY=CFG[ENV].key;
+const K='spiceRoutePOS-v3'+(ENV==='test'?'-test':''), AUTH_KEY='sr-owner-auth'+(ENV==='test'?'-test':'');
+/* Data saved on this device for another database is never mixed in. Before v1.3 the main
+   link used the database that is now the test one, so that data moves to the test link. */
+try{const raw=localStorage.getItem(K);if(raw&&CFG.prod.url!==CFG.test.url){const st=JSON.parse(raw);const from=st&&(st.db||(ENV==='prod'?CFG.test.url:SB_URL));
+  if(from!==SB_URL){const tk='spiceRoutePOS-v3-test';if(from===CFG.test.url&&!localStorage.getItem(tk)){localStorage.setItem(tk,raw);const a=localStorage.getItem('sr-owner-auth');if(a&&!localStorage.getItem('sr-owner-auth-test'))localStorage.setItem('sr-owner-auth-test',a)}
+    localStorage.removeItem(K);if(ENV==='prod')localStorage.removeItem('sr-owner-auth')}}}catch(e){}
+const VERSION='1.3';
 const RETAIN_DAYS=3;   // synced bills kept on a device: today + 2 previous days
 
 const TINTS=['#f7dcc3','#f6e6b0','#fbd7cf','#f3e1b5','#e6e9cf','#cfe4ef','#f1d6e0','#e3dcf3','#d7ecd9'];
@@ -392,7 +404,7 @@ function prune(){const d=new Date();d.setDate(d.getDate()-(RETAIN_DAYS-1));const
   return before-S.orders.length}
 const lsKB=()=>{try{return Math.round(((localStorage.getItem(K)||'').length*2)/1024)}catch(e){return 0}};
 function diagRows(){const o=(S.cache&&S.cache.outlet)||{};
-  return[['App version',VERSION],['Store',(o.code||'—')+(o.name?' · '+o.name:'')],['Device',S.device?(String(S.device.id||'').slice(0,8)||'—')+' · registered to '+(S.device.code||''):'Not registered'],['Internet',navigator.onLine?'Online':'Offline'],['Server connection',sb?'Ready':'Not loaded'],['Last sync',S.lastSync?dmy(S.lastSync)+' '+hm(S.lastSync)+' ('+ago(S.lastSync)+')':'Never'],['Sync problem',S.syncErr||'None'],['Bills waiting to sync',String(pendingCount())],['Bills rejected by server',failedCount()?S.orders.filter(o=>o.bad).map(o=>o.inv).join(', '):'None'],['Next bill number',o.code?invFmt(S.seq.inv):'—'],['Data on this device',lsKB()+' KB'],['Device date and time',new Date().toLocaleString('en-IN')]]}
+  return[['App version',VERSION],['Environment',ENV==='test'?'Test':'Production'],['Store',(o.code||'—')+(o.name?' · '+o.name:'')],['Device',S.device?(String(S.device.id||'').slice(0,8)||'—')+' · registered to '+(S.device.code||''):'Not registered'],['Internet',navigator.onLine?'Online':'Offline'],['Server connection',sb?'Ready':'Not loaded'],['Last sync',S.lastSync?dmy(S.lastSync)+' '+hm(S.lastSync)+' ('+ago(S.lastSync)+')':'Never'],['Sync problem',S.syncErr||'None'],['Bills waiting to sync',String(pendingCount())],['Bills rejected by server',failedCount()?S.orders.filter(o=>o.bad).map(o=>o.inv).join(', '):'None'],['Next bill number',o.code?invFmt(S.seq.inv):'—'],['Data on this device',lsKB()+' KB'],['Device date and time',new Date().toLocaleString('en-IN')]]}
 function diagText(){return'Spice Route POS — support info\n'+diagRows().map(([k,v])=>k+': '+v).join('\n')+'\nLogged in as: '+(ui.role==='owner'?'admin':ui.role==='outlet'?'store':'nobody')+' · Screen: '+(ui.view||'login')+'\nBrowser: '+navigator.userAgent+'\n\nRecent problems:\n'+(S.logs.slice(0,15).map(l=>new Date(l.t).toLocaleString('en-IN')+' · '+l.level+' · '+l.kind+' · '+l.msg+(l.n>1?' (×'+l.n+')':'')).join('\n')||'None')}
 function copyDiag(){const t=diagText();const fallback=()=>openModal('<div class="sh"><h2>Support info</h2><button data-act="close">Close</button></div><p class="sm mut">Select all of this and send it to support.</p><textarea style="min-height:320px;font:12px/1.4 ui-monospace,monospace" readonly>'+esc(t)+'</textarea>',true);
   try{navigator.clipboard.writeText(t).then(()=>toast('Support info copied. Paste it in a message to support.'),fallback)}catch(e){fallback()}}
@@ -416,14 +428,14 @@ async function hashPin(pin,salt){const s=salt+':'+pin;try{const b=await crypto.s
 
 /* ================= server ================= */
 let sb=null;
-try{if(window.supabase&&supabase.createClient)sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'sr-owner-auth'}})}catch(e){sb=null}
+try{if(window.supabase&&supabase.createClient)sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:AUTH_KEY}})}catch(e){sb=null}
 
 /* ================= local state (this device) ================= */
 function mkTable(id,sec){return{id,sec,status:'free',guests:0,waiter:'',since:null,rounds:[],draft:{},bill:null,keepInv:null,bk:null}}
 function defaults(){return{v:3,device:null,pinHash:null,cache:{outlet:null,client:null,menu:[]},cart:{},qType:'Dine-in',qPay:'Cash',tables:[],bookings:[],orders:[],seq:{token:1,kot:1,inv:1,fy:fyNow(),day:today(),bk:1},lastSync:0,syncErr:'',ltab:'outlet',logs:[]}}
 let S;
 try{S=JSON.parse(localStorage.getItem(K))}catch(e){}
-S=Object.assign(defaults(),S||{});S.seq=Object.assign(defaults().seq,S.seq||{});S.cache=Object.assign(defaults().cache,S.cache||{});if(!Array.isArray(S.logs))S.logs=[];
+S=Object.assign(defaults(),S||{});S.seq=Object.assign(defaults().seq,S.seq||{});S.cache=Object.assign(defaults().cache,S.cache||{});S.db=SB_URL;if(!Array.isArray(S.logs))S.logs=[];
 let storageBad=false;
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(S));if(storageBad){storageBad=false;renderBanners()}}catch(e){if(!storageBad){storageBad=true;try{log('error','storage','Could not save data on this device: '+errMsg(e),{size_kb:Math.round(JSON.stringify(S).length/512)})}catch(_){}renderBanners()}}};
 let MI={};const rebuild=()=>{MI=Object.fromEntries((S.cache.menu||[]).map(x=>[x.id,x]))};rebuild();
@@ -725,7 +737,7 @@ function fillOset(){const s=CSo();$('oName').value=O.client.name||'';$('oFooter'
 /* ================= login ================= */
 function renderLogin(){
   const t=S.ltab||'outlet';$('tabOwner').setAttribute('aria-selected',t==='owner');$('tabOutlet').setAttribute('aria-selected',t==='outlet');
-  $('lNet').textContent=(sb?'':'Cannot reach the server right now. ')+(navigator.onLine?'':'You are offline. ')+'Version '+VERSION+' · powered by synckin.ai';
+  $('lNet').textContent=(sb?'':'Cannot reach the server right now. ')+(navigator.onLine?'':'You are offline. ')+'Version '+VERSION+(ENV==='test'?' · TEST':'')+' · powered by synckin.ai';
   let h='';
   if(t==='owner'){
     if(!sb)h='<p>The admin console needs an internet connection. Check the connection and reload.</p>';
@@ -914,6 +926,7 @@ document.addEventListener('click',async e=>{
   }}catch(err){log(isNet(err)?'warn':'error',isNet(err)?'network':'app','Action "'+a+'" failed: '+errMsg(err),{screen:ui.view});toast(isNet(err)?'Cannot reach the server. Check the internet and try again.':errMsg(err))}
 });
 
+if(ENV==='test'){$('envbar').hidden=false;document.title+=' (Test)'}
 /* ================= safety net ================= */
 function onCrash(kind,msg,detail){log('error',kind,msg,Object.assign({screen:ui.view||'login',role:ui.role||''},detail||{}));if(kind!=='network'){crashed=true;delete dismissed.crash;renderBanners()}}
 addEventListener('error',e=>{if(!e||!e.message||/ResizeObserver|^Script error/i.test(e.message))return;onCrash('app',e.message,{file:String(e.filename||'').split('/').pop(),line:e.lineno,col:e.colno,stack:String(e.error&&e.error.stack||'').slice(0,800)})});

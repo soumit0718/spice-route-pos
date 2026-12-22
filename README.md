@@ -4,6 +4,15 @@ Order and billing app for restaurant chains — counter (QSR) and table service 
 
 **Live app:** https://soumit0718.github.io/spice-route-pos/
 
+## Environments (v1.3)
+| | App link | Supabase project |
+|---|---|---|
+| **Production** (stores use this) | https://soumit0718.github.io/spice-route-pos/ | `gsflsotnedbfnepsgxpp` (org: Spice Route Production) |
+| **Test** (developers only, yellow TEST strip) | https://soumit0718.github.io/spice-route-pos/test/ | `ymemrbmxpjhxwgcknmip` |
+
+Both links serve the same `index.html`; the app picks the database from the link. Device data for each environment is stored separately.
+Release flow: change → copy to `test/` and check against the test database → copy to the root for production. Run `supabase/schema.sql` on **both** projects whenever it changes.
+
 ## v1.2 — error handling and support
 - Every server call has a time limit (15–25 s); a stuck sync or action is reset automatically.
 - Warnings on the store screen: rejected bills, bills not synced for 2 hours, wrong device clock, storage problems, and a safe "Something went wrong — Reload app" banner for unexpected errors.
