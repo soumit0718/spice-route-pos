@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spice Route POS</title>
+<meta name="claude:search" content="A restaurant point-of-sale app with separate admin and store logins. Store managers bill at the counter or tables, print GST bills and kitchen order tickets, and keep working offline while bills sync to the cloud. The admin console manages stores, registers devices with pairing codes, edits one central menu, and shows sales reports across all stores. Set up for the client Karak Chaa.">
+<meta name="theme-color" content="#c8302a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#14110f);--panel:light-dark(#f6f2ed,#1f1b18);--card:light-dark(#ffffff,#26211d);--ink:light-dark(#1c1916,#f4efe9);--mut:light-dark(#6b635a,#a89f95);--line:light-dark(#e6dfd7,#36302a);--red:#c8302a;--red2:#a3231e;--acc:#f2b705;--ok:#2e9e5b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,system-ui,sans-serif;line-height:1.1;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:10px;min-height:40px;padding:0 14px;background:var(--panel);font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select,textarea{font-size:16px;border:1px solid var(--line);background:var(--card);border-radius:10px;min-height:44px;padding:0 12px;width:100%}
+textarea{padding:10px 12px;min-height:72px;resize:vertical}
+input[type=checkbox]{width:22px;min-height:22px;accent-color:var(--red)}
+input[type=color]{padding:4px;width:64px}
+.pri{background:var(--red);color:#fff}.pri:hover{background:var(--red2)}
+.dng{background:#fde8e6;color:#a3231e}
+.mut{color:var(--mut)}.sm{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#login{min-height:100vh;background:var(--red);display:grid;place-items:center;padding:24px 16px}
+.lcard{background:var(--bg);border-radius:20px;width:100%;max-width:440px;padding:26px;box-shadow:0 20px 60px #0004}
+.lcard h1{font-size:34px;font-weight:800;color:var(--red)}
+.lcard h1 span{color:var(--ink)}
+.ltabs{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border-radius:12px;padding:4px;margin:18px 0}
+.ltabs button{background:none;min-height:42px}
+.ltabs button[aria-selected=true]{background:var(--bg);box-shadow:0 1px 4px #0002;color:var(--red)}
+.lbox{display:grid;gap:12px}
+.lbox .big{margin-top:4px}
+.oname{background:var(--panel);border-radius:12px;padding:12px 14px}
+.oname b{font:800 20px Outfit,sans-serif;display:block}
+.pinI{font:700 28px Outfit,sans-serif;letter-spacing:.4em;text-align:center;min-height:60px}
+.lfoot{margin-top:18px;text-align:center}
+.linkb{background:none;color:var(--mut);text-decoration:underline;min-height:36px;font-weight:500}
+</style>
+<style>
+#banners{position:sticky;top:0;z-index:15}
+#envbar{background:#f2b705;color:#1c1916;text-align:center;font-weight:800;font-size:13px;padding:6px 12px}
+.bnr{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px max(16px,calc((100vw - 1400px)/2));font-weight:600;font-size:14px}
+.bnr.err{background:#3b0d0b;color:#fff}.bnr.warn{background:#fdf3d6;color:#5a4000}
+.bnr button{min-height:36px}.bnr.err button{background:#ffffff26;color:#fff}
+</style>
+<div id="envbar" hidden>TEST environment · not for real bills · data here is separate from the live stores</div>
+<div id="banners" aria-live="polite"></div>
+<section id="login" aria-label="Log in">
+  <div class="lcard">
+    <h1>Spice Route <span>POS</span></h1>
+    <p class="mut" id="lClient" style="margin:6px 0 0">Order and billing for restaurants</p>
+    <div class="ltabs" role="tablist"><button role="tab" id="tabOwner" data-act="ltab" data-t="owner">Admin</button><button role="tab" id="tabOutlet" data-act="ltab" data-t="outlet">Store</button></div>
+    <div id="lBody"></div>
+    <p class="sm mut lfoot" id="lNet"></p>
+  </div>
+</section>
+
+<style>
+.top{background:var(--red);color:#fff;padding:10px max(16px,calc((100vw - 1400px)/2));display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.top h1{font-size:22px;font-weight:800;letter-spacing:-.01em;white-space:nowrap}
+.top h1 span{color:var(--acc)}
+.chip{background:#0003;border-radius:999px;padding:6px 14px;font-size:14px;font-weight:600;white-space:nowrap}
+.chip b{font-weight:800}
+.seg{display:flex;background:#0003;border-radius:12px;padding:4px;gap:4px;overflow-x:auto;max-width:100%}
+.seg button{background:none;color:#fff;min-height:38px;border-radius:9px;flex:none}
+.seg button[aria-pressed=true]{background:#fff;color:var(--red)}
+.tright{margin-inline-start:auto;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:13px}
+.tright b{font:700 17px Outfit,sans-serif;display:block}
+.sync{display:flex;align-items:center;gap:6px;background:#0003;border-radius:999px;padding:5px 12px;font-weight:600;min-height:36px;color:#fff}
+.sync i{width:10px;height:10px;border-radius:50%;background:#9be7b4}
+.sync.warn i{background:var(--acc)}.sync.err i{background:#ff9b9b}
+.out{background:#fff;color:var(--red)}
+</style>
+<header class="top" id="hdr" hidden>
+  <h1>Spice Route <span>POS</span></h1>
+  <span class="chip" id="hChip"></span>
+  <nav class="seg" id="hNav" aria-label="Sections"></nav>
+  <div class="tright" id="hRight"></div>
+</header>
+
+<style>
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;max-width:1400px;margin:0 auto;padding:16px}
+.one{max-width:1240px;margin:0 auto;padding:16px}
+.panel{background:var(--panel);border-radius:16px;padding:16px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.panel{position:static;max-height:none}}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.bar input[type=search]{flex:1 1 200px;width:auto}
+.bar h2{font-size:28px;margin-inline-end:auto}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px;scrollbar-width:thin}
+.chips button{flex:none;border:1px solid var(--line);background:var(--card);min-height:38px;border-radius:999px}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.item{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.pic{aspect-ratio:3/2;display:grid;place-items:center}
+.pic svg{width:100%;height:100%}
+.info{padding:10px;display:flex;flex-direction:column;gap:8px;flex:1}
+.nm{font-weight:600;line-height:1.25;display:flex;gap:6px;align-items:flex-start}
+.dot{flex:none;width:14px;height:14px;border:2px solid;border-radius:3px;display:grid;place-items:center;margin-top:2px}
+.dot::after{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.dot.v{color:#1f8a43}.dot.n{color:#b3261e}
+.row{display:flex;justify-content:space-between;align-items:center;margin-top:auto;gap:6px}
+.pr{font:700 16px Outfit,sans-serif}
+.add{background:var(--red);color:#fff;min-height:38px;padding:0 16px}
+.qty{display:flex;align-items:center;background:var(--red);color:#fff;border-radius:10px}
+.qty button{background:none;color:#fff;min-height:38px;min-width:36px;padding:0;font-size:18px}
+.qty span{min-width:22px;text-align:center;font-weight:700}
+.empty{padding:28px 10px;text-align:center;color:var(--mut)}
+.cl{list-style:none;margin:0;padding:0}
+.cl li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.cl .qty{background:var(--ink);color:var(--bg)}.cl .qty button{color:var(--bg);min-width:32px;min-height:34px}
+.tot{margin:10px 0;display:grid;gap:3px;font-size:14px}
+.tot div{display:flex;justify-content:space-between}
+.tot .g{font:800 22px Outfit,sans-serif;border-top:2px solid var(--ink);padding-top:6px;margin-top:4px}
+.fld{display:grid;gap:4px;margin-bottom:10px}.fld label,.lbl{font-size:13px;color:var(--mut);font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dsc{display:grid;grid-template-columns:minmax(0,1fr) 80px;gap:8px}
+.opts{display:flex;gap:6px;flex-wrap:wrap}
+.opts button{flex:1;border:1px solid var(--line);background:var(--card)}
+.opts button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.opts .pri{background:var(--red);color:#fff;border-color:var(--red)}
+.big{width:100%;min-height:52px;font-size:16px;margin-top:6px}
+.hist{margin-top:18px}.hist h3{font-size:16px;margin-bottom:6px}
+.th{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:12px}
+.th h2{font-size:28px}
+.pill{background:var(--c,var(--red));color:#fff;border-radius:8px;padding:4px 10px;font-size:13px;font-weight:700;flex:none;text-align:center}
+.mbar{position:fixed;left:12px;right:12px;bottom:12px;background:var(--ink);color:var(--bg);border-radius:14px;min-height:56px;display:none;justify-content:space-between;align-items:center;padding:0 18px;font-weight:700;z-index:5;box-shadow:0 8px 30px #0005}
+@media(max-width:900px){.mbar.on{display:flex}body.qm{padding-bottom:80px}}
+.legend{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.lg{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 12px 5px 6px;font-size:13px;font-weight:600;min-height:36px}
+.lg i{width:20px;height:20px;border-radius:6px;background:var(--c)}
+.lg b{font-family:Outfit,sans-serif}
+.floor{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:12px;margin-bottom:22px}
+.sec{font-size:15px;color:var(--mut);margin:4px 0 8px;font-weight:600}
+.tbl{text-align:start;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 13%,var(--card));border-radius:14px;padding:10px;min-height:96px;display:flex;flex-direction:column;gap:2px;align-items:stretch}
+.tbl .tn{display:flex;justify-content:space-between;align-items:center;gap:4px}
+.tbl .tn b{font:800 22px Outfit,sans-serif}
+.tbl .tag{background:var(--c);color:#fff;font-size:11px;border-radius:6px;padding:2px 6px;font-weight:700}
+.tbl small{color:var(--mut);font-weight:500}
+.tbl[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
+.bk h2{font-size:22px}
+.bk ul{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:8px}
+.bk li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.bk li .tm{font:800 20px Outfit,sans-serif;min-width:62px}
+.bk li .who{flex:1 1 160px}
+.bk li .acts{display:flex;gap:6px}
+.rnd{background:var(--card);border-radius:12px;padding:10px 12px;margin-bottom:8px;border:1px solid var(--line)}
+.rnd h4{margin:0 0 4px;font-size:13px;display:flex;justify-content:space-between;color:var(--mut)}
+.rnd div{display:flex;justify-content:space-between;font-size:14px}
+.draft{border:2px dashed var(--acc)}
+.acts2{display:grid;gap:8px;margin-top:10px}
+.acts2 .two button{width:100%}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0 20px}
+.kpi{background:var(--panel);border-radius:14px;padding:14px}
+.kpi b{display:block;font:800 26px Outfit,sans-serif;margin-top:2px}
+.kpi.main{background:var(--red);color:#fff}.kpi.main .lbl{color:#fff}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px;margin-bottom:20px}
+.box{background:var(--panel);border-radius:14px;padding:14px}
+.box h3{font-size:17px;margin-bottom:10px}
+.hb{display:grid;grid-template-columns:minmax(0,8em) minmax(0,1fr) auto;gap:10px;align-items:center;margin:7px 0;font-size:14px}
+.hb i{display:block;height:12px;border-radius:6px;background:var(--red);min-width:2px}
+.scroll{overflow-x:auto}
+table.bills{width:100%;border-collapse:collapse;font-size:14px}
+.bills th{text-align:start;color:var(--mut);font-weight:600;font-size:13px;padding:8px 6px;border-bottom:2px solid var(--line);white-space:nowrap}
+.bills td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+.bills td.r,.bills th.r{text-align:end}
+.bills tr.x td{color:var(--mut)}
+.bills tr.x td.amt{text-decoration:line-through}
+.bills button{min-height:34px;padding:0 10px}
+.st{font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px;background:#e5f4ea;color:#1d6b3a;white-space:nowrap}
+.st.c{background:#fde8e6;color:#a3231e}.st.w{background:#fdf3d6;color:#7a5600}
+.mcat{margin:18px 0 8px;display:flex;justify-content:space-between;align-items:center}
+.mcat h3{font-size:18px}
+.mlist{display:grid;gap:8px}
+.mrow{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}
+.mrow .pic{border-radius:8px;overflow:hidden;width:72px}
+.mrow.off{opacity:.55}
+.mrow .ma{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.mrow label{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600;min-height:40px}
+.prev{width:150px;border-radius:10px;overflow:hidden}
+.ocards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px}
+.oc{background:var(--panel);border-radius:16px;padding:16px;display:grid;gap:10px;align-content:start}
+.oc.off{opacity:.6}
+.oc .oh{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.oc .oh b{font:800 22px Outfit,sans-serif;display:block}
+.oc .dv{background:var(--card);border-radius:10px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
+.oc .btns{display:flex;gap:8px;flex-wrap:wrap}
+.code{font:800 40px Outfit,sans-serif;letter-spacing:.12em;text-align:center;background:var(--panel);border-radius:14px;padding:18px;margin:10px 0}
+.setg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px;margin-top:14px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.health li{grid-template-columns:minmax(0,1fr) auto auto}
+</style>
+
+<main class="wrap" id="v-qsr" hidden>
+  <section aria-label="Menu">
+    <div class="bar"><input id="qSearch" type="search" placeholder="Search menu" aria-label="Search menu"></div>
+    <div class="chips" id="qChips"></div>
+    <div class="grid" id="qMenu"></div>
+  </section>
+  <aside class="panel" id="cart"></aside>
+</main>
+
+<main class="wrap" id="v-fd" hidden>
+  <section aria-label="Floor plan">
+    <div class="legend" id="legend"></div>
+    <div id="floor"></div>
+    <div class="bk">
+      <div class="bar" style="justify-content:space-between"><h2>Today's bookings</h2><button class="pri" data-act="newBk">New booking</button></div>
+      <ul id="bkList"></ul>
+    </div>
+  </section>
+  <aside class="panel" id="tp"></aside>
+</main>
+
+<main class="one" id="v-today" hidden>
+  <div class="bar"><h2>Today at this store</h2><button data-act="syncNow">Sync now</button><button class="pri" data-act="dayEnd">Print day-end report</button></div>
+  <div id="todayBody"></div>
+</main>
+
+<main class="one" id="v-dash" hidden>
+  <div class="bar"><h2 id="dashTitle">Today</h2><button data-act="refresh">Refresh</button></div>
+  <div id="dashBody"><div class="empty">Loading…</div></div>
+</main>
+
+<main class="one" id="v-outlets" hidden>
+  <div class="bar"><h2>Stores</h2><button class="pri" data-act="newOutlet">Add store</button></div>
+  <div id="outletsBody"><div class="empty">Loading…</div></div>
+</main>
+
+<main class="one" id="v-omenu" hidden>
+  <div class="bar"><h2>Menu</h2><button class="pri" data-act="newItem">Add item</button><button data-act="expMenu">Export</button><button data-act="impMenu">Import</button><input type="file" id="impMenuF" accept=".json,application/json" hidden></div>
+  <div class="bar"><input id="mSearch" type="search" placeholder="Search items" aria-label="Search items"></div>
+  <p class="sm mut">One menu for every store. Changes reach the devices on their next sync, usually within a minute.</p>
+  <div id="menuBody"><div class="empty">Loading…</div></div>
+</main>
+
+<main class="one" id="v-orep" hidden>
+  <div class="bar"><h2>Sales report</h2>
+    <input id="rFrom" type="date" style="width:auto" aria-label="From date">
+    <input id="rTo" type="date" style="width:auto" aria-label="To date">
+    <select id="rOutlet" style="width:auto" aria-label="Outlet"></select>
+    <button class="pri" data-act="runRep">Show</button><button data-act="csvRep">Export CSV</button></div>
+  <div id="repBody"><div class="empty">Loading…</div></div>
+</main>
+
+<main class="one" id="v-support" hidden>
+  <div class="bar"><h2>Support</h2><select id="supLevel" style="width:auto" aria-label="Level"><option value="">All levels</option><option value="error">Errors</option><option value="warn">Warnings</option><option value="info">Info</option></select><select id="supStore" style="width:auto" aria-label="Store"><option value="">All stores</option></select><button class="pri" data-act="supRefresh">Refresh</button></div>
+  <p class="sm mut">Every device reports its health on each sync. Problems from devices, the server and this admin panel are kept for 90 days.</p>
+  <div id="supBody"><div class="empty">Loading…</div></div>
+</main>
+
+<main class="one" id="v-oset" hidden>
+  <div class="bar"><h2>Business settings</h2><button class="pri" data-act="saveOset">Save settings</button></div>
+  <div class="setg">
+    <div class="box"><h3>Business</h3>
+      <div class="fld"><label for="oName">Business name (printed at the top of bills)</label><input id="oName" maxlength="40"></div>
+      <div class="fld"><label for="oFooter">Bill footer</label><input id="oFooter" maxlength="60"></div>
+    </div>
+    <div class="box"><h3>Store manager rules</h3>
+      <div class="fld"><label for="oDisc">Largest discount a manager can give (%)</label><input id="oDisc" type="number" min="0" max="100"></div>
+      <label class="chk"><input type="checkbox" id="oCancel"> Managers can cancel bills (with a reason)</label>
+      <p class="sm mut">You can always cancel bills from Reports.</p>
+    </div>
+    <div class="box"><h3>Your login</h3>
+      <p class="sm" id="oEmail"></p>
+      <div class="fld"><label for="oPass">New password</label><input id="oPass" type="password" minlength="8" autocomplete="new-password"></div>
+      <button data-act="changePass">Change password</button>
+    </div>
+  </div>
+</main>
+
+<div class="mbar" id="mbar" role="button" tabindex="0" data-act="toCart"><span id="mbarT"></span><span>View order →</span></div>
+
+<style>
+#modal{position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:20;padding:16px}
+.sheet{background:var(--bg);width:100%;max-width:820px;max-height:92vh;overflow:auto;border-radius:18px;padding:18px}
+.sheet.nar{max-width:480px}
+.sh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;position:sticky;top:-18px;background:var(--bg);padding:8px 0;z-index:2}
+.sh h2{font-size:22px}
+@media(max-width:600px){#modal{padding:0;place-items:end stretch}.sheet{border-radius:18px 18px 0 0;max-height:94vh}}
+.tks{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
+.tk{background:#fff;color:#111;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;width:300px;max-width:100%;padding:16px;border:1px dashed #aaa;border-radius:4px}
+.tk h3{font:800 18px/1.2 Outfit,sans-serif;text-align:center}
+.tk .c{text-align:center}
+.tk hr{border:0;border-top:1px dashed #555;margin:8px 0}
+.tk table{width:100%;border-collapse:collapse}
+.tk td{padding:1px 0;vertical-align:top}.tk td.r{text-align:right;white-space:nowrap;padding-left:12px}
+.tk .kq{font-size:16px;font-weight:700}
+.tk .gt td{font-weight:700;font-size:15px}
+.tk .ban{background:#111;color:#fff;text-align:center;font-weight:700;padding:3px;margin:6px 0;letter-spacing:.04em}
+.tk .void{border:2px solid #111;text-align:center;font-weight:800;padding:4px;margin:6px 0}
+.tkacts{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:30;font-weight:600;max-width:90vw}
+@media print{body>*:not(#modal){display:none!important}#modal{position:static;background:none;display:block;padding:0}.sheet{max-height:none;overflow:visible;padding:0}.np{display:none!important}.tks{display:block}.tk{border:0;width:72mm;padding:0 2mm;break-after:page}body[data-pm=bill] .tk.k,body[data-pm=kot] .tk.b{display:none}}
+</style>
+<div id="modal" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+{
+/* ================= config ================= */
+/* Two environments: the /test/ link uses the test database, every other link uses production. */
+const ENV=/\/test\//.test(location.pathname)?'test':'prod';
+const CFG={
+  test:{url:'https://ymemrbmxpjhxwgcknmip.supabase.co',key:'sb_publishable_YaPRzCoBaeO7JgSMatPs0w_Htk5oZmt'},
+  prod:{url:'https://ymemrbmxpjhxwgcknmip.supabase.co',key:'sb_publishable_YaPRzCoBaeO7JgSMatPs0w_Htk5oZmt'}
+};
+const SB_URL=CFG[ENV].url, SB_KEY=CFG[ENV].key;
+const K='spiceRoutePOS-v3'+(ENV==='test'?'-test':''), AUTH_KEY='sr-owner-auth'+(ENV==='test'?'-test':'');
+/* Data saved on this device for another database is never mixed in. Before v1.3 the main
+   link used the database that is now the test one, so that data moves to the test link. */
+try{const raw=localStorage.getItem(K);if(raw&&CFG.prod.url!==CFG.test.url){const st=JSON.parse(raw);const from=st&&(st.db||(ENV==='prod'?CFG.test.url:SB_URL));
+  if(from!==SB_URL){const tk='spiceRoutePOS-v3-test';if(from===CFG.test.url&&!localStorage.getItem(tk)){localStorage.setItem(tk,raw);const a=localStorage.getItem('sr-owner-auth');if(a&&!localStorage.getItem('sr-owner-auth-test'))localStorage.setItem('sr-owner-auth-test',a)}
+    localStorage.removeItem(K);if(ENV==='prod')localStorage.removeItem('sr-owner-auth')}}}catch(e){}
+const VERSION='1.3';
+const RETAIN_DAYS=3;   // synced bills kept on a device: today + 2 previous days
+
+const TINTS=['#f7dcc3','#f6e6b0','#fbd7cf','#f3e1b5','#e6e9cf','#cfe4ef','#f1d6e0','#e3dcf3','#d7ecd9'];
+const ARTS={roll:'Roll / wrap',noodles:'Noodles',pasta:'Pasta',pizza:'Pizza',burger:'Burger',sandwich:'Sandwich',fries:'Fries',cup:'Tea / coffee cup',glass:'Cold drink',bowl:'Curry bowl',biryani:'Rice / biryani',naan:'Bread / naan',tikka:'Skewer',fried:'Fried snack',dosa:'Dosa',idli:'Idli / vada',balls:'Sweet balls',brownie:'Cake / brownie',kulfi:'Kulfi / ice cream'};
+const DEF_MENU=[
+['r1','Veg Roll','Makhani roll',80,1,'roll','#f0d9a8'],['r2','Veg Cheese Roll','Makhani roll',100,1,'roll','#f7e2a0'],['r3','Egg Roll','Makhani roll',100,0,'roll','#f3d36b'],['r4','Egg Cheese Roll','Makhani roll',120,0,'roll','#f5dc80'],['r5','Chicken Roll','Makhani roll',130,0,'roll','#e2a24a'],['r6','Chicken Cheese Roll','Makhani roll',140,0,'roll','#e8b45a'],
+['g1','Veg Maggi','Maggi & pasta',60,1,'noodles','#3f8a3a'],['g2','Butter Fried Maggi','Maggi & pasta',80,1,'noodles','#f6e3a0'],['g3','Veg Cheese Maggi','Maggi & pasta',100,1,'noodles','#fff6d0'],['g4','Veg Fried Paneer Maggi','Maggi & pasta',130,1,'noodles','#fffaf0'],['g5','Egg Maggi','Maggi & pasta',100,0,'noodles','#f5c542'],['g6','Egg Cheese Maggi','Maggi & pasta',140,0,'noodles','#f8d35e'],['g7','Chicken Maggi','Maggi & pasta',150,0,'noodles','#b8642c'],['g8','Chicken Cheese Maggi','Maggi & pasta',170,0,'noodles','#c97a3a'],['g9','Red Sauce Pasta','Maggi & pasta',140,1,'pasta','#c8302a'],['g10','Mix Sauce Pasta','Maggi & pasta',160,1,'pasta','#e07a4a'],['g11','White Sauce Pasta','Maggi & pasta',180,1,'pasta','#f6ead2'],
+['p1','Cheese Pizza','Pizza',150,1,'pizza','#fff3c4'],['p2','Onion Cheese Pizza','Pizza',160,1,'pizza','#a8507a'],['p3','Margherita Pizza','Pizza',160,1,'pizza','#ffffff'],['p4','Corn Cheese Pizza','Pizza',180,1,'pizza','#f2c14e'],['p5','Paneer Cheese Pizza','Pizza',200,1,'pizza','#fff8ea'],['p6','Karak Chaa Special Pizza','Pizza',220,1,'pizza','#e07a1f'],['p7','Farmhouse Pizza','Pizza',240,1,'pizza','#3f7a32'],['p8','Chicken Pizza','Pizza',270,0,'pizza','#a83a1f'],
+['b1','Veg Grilled Burger','Burger',120,1,'burger','#a8642c'],['b2','Veg Cheese Burger','Burger',130,1,'burger','#b0703a'],['b3','Corn Cheese Burger','Burger',130,1,'burger','#e0b03a'],['b4','Paneer Cheese Burger','Burger',150,1,'burger','#f3e6c8'],['b5','Egg Cheese Burger','Burger',150,0,'burger','#f5d36b'],['b6','Chicken Burger','Burger',170,0,'burger','#d0903e'],['b7','Chicken Cheese Burger','Burger',180,0,'burger','#c98030'],
+['s1','Veg Grilled Sandwich','Sandwich',100,1,'sandwich','#3f8a3a'],['s2','Veg Cheese Grilled Sandwich','Sandwich',120,1,'sandwich','#f5d36b'],['s3','Corn Cheese Grilled Sandwich','Sandwich',140,1,'sandwich','#f2c14e'],['s4','Onion Cheese Grilled Sandwich','Sandwich',140,1,'sandwich','#a8507a'],['s5','Paneer Cheese Grilled Sandwich','Sandwich',150,1,'sandwich','#fff3dc'],['s6','All in One Sandwich','Sandwich',160,1,'sandwich','#e0702e'],['s7','Club Cheese Sandwich','Sandwich',180,1,'sandwich','#c8302a'],['s8','Chicken Cheese Sandwich','Sandwich',200,0,'sandwich','#c98a3a']
+].map(([id,name,cat,p,veg,art,a],i)=>({id,name,cat,p,veg:!!veg,art,a,on:true,sort:i}));
+
+const plate='<ellipse cx="60" cy="52" rx="48" ry="19" fill="#fff" stroke="#e3d9cc"/><ellipse cx="60" cy="51" rx="36" ry="13" fill="#f5efe7"/>';
+const shadow='<ellipse cx="60" cy="72" rx="34" ry="4" fill="#0000001a"/>';
+const ART={
+burger:a=>shadow+'<rect x="24" y="56" width="72" height="12" rx="6" fill="#d38b36"/><rect x="25" y="46" width="70" height="11" rx="5" fill="'+a+'"/><path d="M27 47h66l-7 7-8-5-8 6-8-6-8 6-8-6-8 6-8-6z" fill="#f7c531"/><path d="M22 45q8-5 12 0t12 0 12 0 12 0 12 0 14 0v3H22z" fill="#5aa845"/><path d="M24 44a36 24 0 0 1 72 0z" fill="#e6a243"/><g fill="#fff6d8"><ellipse cx="48" cy="30" rx="2.2" ry="1.2"/><ellipse cx="60" cy="26" rx="2.2" ry="1.2"/><ellipse cx="72" cy="31" rx="2.2" ry="1.2"/><ellipse cx="56" cy="35" rx="2.2" ry="1.2"/><ellipse cx="67" cy="37" rx="2.2" ry="1.2"/></g>',
+pizza:a=>shadow+'<ellipse cx="60" cy="45" rx="46" ry="25" fill="#d6913f"/><ellipse cx="60" cy="44" rx="39" ry="20" fill="#cd3a24"/><ellipse cx="60" cy="44" rx="36" ry="18" fill="#f2cd66"/><g fill="#fbe7a6"><ellipse cx="45" cy="38" rx="7" ry="4"/><ellipse cx="72" cy="50" rx="8" ry="4"/><ellipse cx="66" cy="34" rx="6" ry="3"/></g><g fill="'+a+'" stroke="#0002"><circle cx="40" cy="47" r="4"/><circle cx="56" cy="52" r="4"/><circle cx="76" cy="40" r="4"/><circle cx="60" cy="40" r="4"/><circle cx="85" cy="48" r="3.5"/><circle cx="48" cy="33" r="3.5"/></g><g fill="#3f8a3a"><ellipse cx="67" cy="45" rx="3.5" ry="2"/><ellipse cx="44" cy="54" rx="3.5" ry="2"/></g><path d="M60 44L24 40M60 44l36-9M60 44l6 18" stroke="#b9762f" stroke-width="1" opacity=".6"/>',
+fries:()=>shadow+'<g fill="#f5c542" stroke="#d9a21f" stroke-width=".8"><rect x="42" y="12" width="6" height="34" rx="2" transform="rotate(-10 45 30)"/><rect x="50" y="8" width="6" height="36" rx="2"/><rect x="58" y="10" width="6" height="36" rx="2" transform="rotate(6 61 28)"/><rect x="66" y="12" width="6" height="34" rx="2" transform="rotate(12 69 30)"/><rect x="46" y="16" width="6" height="30" rx="2" transform="rotate(3 49 30)"/><rect x="62" y="14" width="6" height="32" rx="2" transform="rotate(-4 65 30)"/></g><g fill="#c8302a"><circle cx="54" cy="20" r="1"/><circle cx="66" cy="22" r="1"/><circle cx="47" cy="26" r="1"/></g><path d="M36 34h48l-6 38H42z" fill="#c8302a"/><path d="M38 44h44" stroke="#fff" stroke-width="3"/>',
+bowl:(a,b)=>shadow+'<path d="M18 36h84a42 30 0 0 1-84 0z" fill="#b8692f"/><path d="M26 50a36 18 0 0 0 68 0" stroke="#d58a48" stroke-width="2" fill="none"/><ellipse cx="60" cy="36" rx="42" ry="12" fill="#8c4a1e"/><ellipse cx="60" cy="36" rx="38" ry="10" fill="'+a+'"/><g fill="#0000001c"><ellipse cx="44" cy="37" rx="6" ry="3"/><ellipse cx="72" cy="34" rx="7" ry="3"/><ellipse cx="60" cy="40" rx="5" ry="2"/></g><path d="M44 35q8-6 16 0t16 0" stroke="'+(b||'#fff')+'" stroke-width="2.5" fill="none" stroke-linecap="round"/><g fill="#3f8a3a"><ellipse cx="54" cy="31" rx="3" ry="1.6" transform="rotate(-30 54 31)"/><ellipse cx="68" cy="39" rx="3" ry="1.6" transform="rotate(20 68 39)"/><ellipse cx="80" cy="33" rx="3" ry="1.6"/></g>',
+biryani:a=>shadow+'<path d="M22 44h76l-6 20a10 10 0 0 1-10 7H38a10 10 0 0 1-10-7z" fill="#7a4a2a"/><rect x="18" y="40" width="84" height="7" rx="3.5" fill="#5b3620"/><path d="M26 41q34-40 68 0z" fill="#f6e3a9"/><g fill="#f08a1f"><rect x="44" y="26" width="5" height="2" rx="1"/><rect x="58" y="20" width="5" height="2" rx="1" transform="rotate(30 60 21)"/><rect x="70" y="30" width="5" height="2" rx="1"/><rect x="50" y="34" width="6" height="2" rx="1" transform="rotate(-20 53 35)"/><rect x="78" y="36" width="5" height="2" rx="1"/><rect x="38" y="36" width="5" height="2" rx="1"/></g><g fill="#fffaf0"><rect x="52" y="28" width="4" height="1.6" rx=".8"/><rect x="64" y="25" width="4" height="1.6" rx=".8"/><rect x="45" y="31" width="4" height="1.6" rx=".8"/><rect x="72" y="35" width="4" height="1.6" rx=".8"/></g>'+(a?'<g fill="'+a+'"><ellipse cx="56" cy="33" rx="5" ry="4"/><ellipse cx="70" cy="28" rx="4.5" ry="3.5"/><ellipse cx="44" cy="38" rx="4" ry="3"/></g>':'')+'<g fill="#3f8a3a"><ellipse cx="62" cy="18" rx="4" ry="2" transform="rotate(-25 62 18)"/><ellipse cx="66" cy="19" rx="3.5" ry="1.8" transform="rotate(25 66 19)"/></g>',
+naan:a=>plate+'<path d="M26 52c-2-14 22-24 46-21 18 2 24 12 16 19-12 10-60 13-62 2z" fill="#e9b664"/><path d="M30 50c2-9 22-16 42-14" stroke="#f6d496" stroke-width="3" fill="none" opacity=".8"/><g fill="#8a5a2b"><ellipse cx="44" cy="44" rx="3" ry="2"/><ellipse cx="62" cy="40" rx="2.5" ry="1.6"/><ellipse cx="74" cy="48" rx="3" ry="2"/><ellipse cx="52" cy="52" rx="2" ry="1.4"/><ellipse cx="82" cy="42" rx="2" ry="1.3"/></g>'+(a?'<g fill="'+a+'"><circle cx="50" cy="46" r="1.4"/><circle cx="66" cy="46" r="1.4"/><circle cx="58" cy="44" r="1.2"/><circle cx="76" cy="44" r="1.2"/><circle cx="40" cy="50" r="1.2"/></g>':''),
+tikka:(a,b)=>plate+'<line x1="16" y1="60" x2="106" y2="34" stroke="#9a9a9a" stroke-width="2.5" stroke-linecap="round"/>'+[[30,56,a],[42,52,'#3f8a3a'],[54,49,b||a],[66,45,a],[78,42,'#f4f0ea'],[90,38,a]].map(([x,y,c])=>'<rect x="'+(x-6)+'" y="'+(y-6)+'" width="12" height="12" rx="3" fill="'+c+'" stroke="#00000022" transform="rotate(-16 '+x+' '+y+')"/>').join('')+'<g fill="#5a2a14" opacity=".55"><circle cx="29" cy="54" r="1.4"/><circle cx="65" cy="43" r="1.4"/><circle cx="90" cy="37" r="1.4"/></g><path d="M86 58q6-4 12 0" stroke="#e8d1a0" stroke-width="5" fill="none" stroke-linecap="round"/>',
+fried:a=>plate+[[40,48,8,5,-20],[52,44,9,6,10],[64,48,8,5,30],[76,45,9,5,-10],[48,54,8,5,15],[60,55,9,5,-25],[72,53,8,5,5],[58,40,7,5,40],[84,51,6,4,-30]].map(([x,y,rx,ry,r])=>'<ellipse cx="'+x+'" cy="'+y+'" rx="'+rx+'" ry="'+ry+'" transform="rotate('+r+' '+x+' '+y+')" fill="'+a+'" stroke="#00000030"/>').join('')+'<g fill="#3f8a3a"><path d="M44 40q6-4 12 2" stroke="#3f8a3a" stroke-width="2.5" fill="none" stroke-linecap="round"/><ellipse cx="70" cy="41" rx="3.5" ry="1.8"/><ellipse cx="80" cy="56" rx="3.5" ry="1.8" transform="rotate(30 80 56)"/></g><g fill="#fff3"><ellipse cx="50" cy="42" rx="3" ry="1.4"/><ellipse cx="74" cy="43" rx="3" ry="1.4"/></g>',
+roll:a=>plate+[[46,46,-18],[60,50,-8],[74,46,6]].map(([x,y,r])=>'<g transform="rotate('+r+' '+x+' '+y+')"><rect x="'+(x-20)+'" y="'+(y-6)+'" width="40" height="12" rx="6" fill="'+(a||'#e2a24a')+'" stroke="#b97a2a"/><path d="M'+(x-10)+' '+(y-6)+'l4 12M'+x+' '+(y-6)+'l4 12M'+(x+10)+' '+(y-6)+'l4 12" stroke="#b97a2a" opacity=".5"/></g>').join('')+'<ellipse cx="94" cy="58" rx="9" ry="4" fill="#fff" stroke="#e3d9cc"/><ellipse cx="94" cy="57" rx="7" ry="2.6" fill="#c8302a"/>',
+dosa:()=>'<ellipse cx="60" cy="52" rx="56" ry="18" fill="#fff" stroke="#e3d9cc"/><path d="M10 50Q60 30 108 42L110 52Q60 66 10 56z" fill="#e3a145"/><path d="M12 50Q60 34 106 44" stroke="#f3c979" stroke-width="3" fill="none"/><path d="M20 54Q60 58 100 50" stroke="#b9762f" stroke-width="1.5" fill="none" opacity=".6"/><g><ellipse cx="34" cy="66" rx="9" ry="4" fill="#f4f0e8" stroke="#ddd"/><ellipse cx="54" cy="68" rx="9" ry="4" fill="#d8502a" stroke="#ddd"/><ellipse cx="74" cy="67" rx="9" ry="4" fill="#cde3a0" stroke="#ddd"/></g>',
+idli:()=>plate+'<g fill="#fbfaf5" stroke="#ddd5c6"><ellipse cx="40" cy="48" rx="12" ry="7"/><ellipse cx="56" cy="54" rx="12" ry="7"/><ellipse cx="46" cy="40" rx="11" ry="6"/></g><ellipse cx="80" cy="46" rx="13" ry="8" fill="#b9702c"/><ellipse cx="80" cy="45" rx="4" ry="2.4" fill="#f5efe7"/><ellipse cx="84" cy="60" rx="10" ry="4" fill="#e0782f" stroke="#fff"/>',
+glass:a=>'<ellipse cx="60" cy="72" rx="20" ry="3" fill="#0000001a"/><path d="M78 6l-10 26" stroke="#c8302a" stroke-width="3" stroke-linecap="round"/><path d="M42 14h36l-5 58H47z" fill="#ffffff66" stroke="#fff" stroke-width="1.5"/><path d="M43.8 26h32.4l-4.2 45H48z" fill="'+a+'"/><g fill="#ffffff88"><rect x="50" y="34" width="7" height="7" rx="1.5"/><rect x="60" y="44" width="7" height="7" rx="1.5"/></g><circle cx="42" cy="18" r="8" fill="#c7e07a" stroke="#fff" stroke-width="1.5"/><path d="M42 10v16M34 18h16" stroke="#fff" stroke-width="1"/>',
+cup:()=>'<ellipse cx="58" cy="64" rx="34" ry="8" fill="#fff" stroke="#e3d9cc"/><path d="M36 34h44l-4 24a8 8 0 0 1-8 6H48a8 8 0 0 1-8-6z" fill="#fff" stroke="#e3d9cc"/><path d="M80 38a8 8 0 0 1 0 14" stroke="#e3d9cc" stroke-width="4" fill="none"/><ellipse cx="58" cy="34" rx="22" ry="5" fill="#c98b55"/><path d="M50 26q-4-6 0-10t0-10M60 26q-4-6 0-10t0-10M70 26q-4-6 0-10t0-10" stroke="#fff" stroke-width="2" fill="none" opacity=".75" stroke-linecap="round"/>',
+balls:a=>shadow+'<path d="M22 40h76a38 26 0 0 1-76 0z" fill="#fff" stroke="#e3d9cc"/><ellipse cx="60" cy="40" rx="38" ry="9" fill="#e9c27a"/>'+[[46,38],[60,40],[74,37]].map(([x,y])=>'<circle cx="'+x+'" cy="'+(y-4)+'" r="9" fill="'+a+'"/><ellipse cx="'+(x-3)+'" cy="'+(y-8)+'" rx="3" ry="2" fill="#ffffff66"/>').join('')+'<g fill="#7bb04a"><circle cx="58" cy="30" r="1.2"/><circle cx="72" cy="31" r="1.2"/><circle cx="48" cy="31" r="1.2"/></g>',
+brownie:()=>plate+'<path d="M32 44l10-10h30l-10 10z" fill="#6a3a22"/><path d="M32 44h30v14H32z" fill="#4a2616"/><path d="M62 44l10-10v14l-10 10z" fill="#3a1d10"/><circle cx="80" cy="44" r="11" fill="#fff6e0"/><path d="M70 46q10 6 20 0" stroke="#f0e1bd" stroke-width="2" fill="none"/><path d="M36 38q12 8 20-2t18 0" stroke="#2b140a" stroke-width="2.5" fill="none" stroke-linecap="round"/><circle cx="82" cy="38" r="2" fill="#c8302a"/>',
+noodles:a=>shadow+'<path d="M18 38h84a42 30 0 0 1-84 0z" fill="#fff" stroke="#e3d9cc"/><path d="M26 52a36 16 0 0 0 68 0" stroke="#c8302a" stroke-width="2" fill="none" opacity=".5"/><ellipse cx="60" cy="38" rx="42" ry="11" fill="#e9c25a"/>'+[30,33,36,39,42].map((y,i)=>'<path d="M'+(26+i*2)+' '+y+'q5-5 10 0t10 0 10 0 10 0 10 0 10 0 '+(6-i)+' 0" stroke="#f6dd8a" stroke-width="2.2" fill="none" stroke-linecap="round"/>').join('')+'<g fill="'+a+'" stroke="#0002"><circle cx="46" cy="35" r="3"/><circle cx="70" cy="33" r="3"/><circle cx="60" cy="40" r="3"/><circle cx="80" cy="38" r="2.6"/></g><g fill="#3f8a3a"><circle cx="52" cy="31" r="1.6"/><circle cx="76" cy="42" r="1.6"/><circle cx="40" cy="40" r="1.6"/></g><path d="M92 6l-14 34M98 8l-14 34" stroke="#a7a7a7" stroke-width="2.5" stroke-linecap="round"/>',
+pasta:a=>plate+'<ellipse cx="60" cy="50" rx="30" ry="11" fill="'+a+'"/>'+[[44,48,-30],[52,44,20],[62,47,-10],[70,43,40],[76,50,-25],[56,53,10],[66,54,-40],[48,53,30],[60,41,-5]].map(([x,y,r])=>'<rect x="'+(x-6)+'" y="'+(y-2.5)+'" width="12" height="5" rx="1.5" fill="#f2c66d" stroke="#d9a440" transform="rotate('+r+' '+x+' '+y+')"/>').join('')+'<g fill="#3f8a3a"><ellipse cx="58" cy="46" rx="3" ry="1.6" transform="rotate(30 58 46)"/><ellipse cx="72" cy="47" rx="3" ry="1.6"/></g><g fill="#fff8e0"><circle cx="50" cy="44" r="1.2"/><circle cx="64" cy="50" r="1.2"/><circle cx="68" cy="40" r="1.2"/></g>',
+sandwich:a=>plate+'<g><path d="M20 56L46 26L54 58z" fill="#f2d39a" stroke="#c98a3a" stroke-width="2.5" stroke-linejoin="round"/><path d="M22 58L54 60" stroke="'+a+'" stroke-width="4" stroke-linecap="round"/><path d="M28 52l16-18M34 54l14-16" stroke="#b9762f" stroke-width="1.4" opacity=".6"/></g><g><path d="M58 60L74 26L100 52z" fill="#f2d39a" stroke="#c98a3a" stroke-width="2.5" stroke-linejoin="round"/><path d="M58 62L100 55" stroke="'+a+'" stroke-width="4" stroke-linecap="round"/><path d="M64 52l10-20M72 54l12-18" stroke="#b9762f" stroke-width="1.4" opacity=".6"/></g><path d="M22 61L54 63M58 65L100 58" stroke="#f5c531" stroke-width="2" stroke-linecap="round"/>',
+kulfi:a=>shadow+'<rect x="56" y="48" width="8" height="24" rx="3" fill="#d9b27a"/><path d="M44 52V24a16 16 0 0 1 32 0v28a4 4 0 0 1-4 4H48a4 4 0 0 1-4-4z" fill="'+a+'"/><path d="M48 24a12 12 0 0 1 8-10" stroke="#fff8" stroke-width="3" fill="none" stroke-linecap="round"/><g fill="#7bb04a"><ellipse cx="54" cy="36" rx="2" ry="1.2"/><ellipse cx="64" cy="30" rx="2" ry="1.2"/><ellipse cx="66" cy="44" rx="2" ry="1.2"/></g><g fill="#e07a1f"><rect x="52" y="44" width="4" height="1.4" rx=".7"/><rect x="60" y="38" width="4" height="1.4" rx=".7"/></g>'
+};
+
+const okCol=c=>/^#[0-9a-f]{6}$/i.test(c||'')?c:'#e2a24a';
+const pic=it=>'<svg viewBox="0 0 120 80" aria-hidden="true">'+(ART[it.art]||ART.roll)(okCol(it.a),'#ffffff')+'</svg>';
+
+/* ================= helpers ================= */
+const MIN=60000;
+const r2=n=>Math.round(n*100)/100;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=(n,d=0)=>'₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const hm=t=>new Date(t).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+const dmy=t=>new Date(t).toLocaleDateString('en-IN');
+const cnt=m=>Object.values(m).reduce((a,b)=>a+b,0);
+const merge=rs=>rs.reduce((m,r)=>{for(const[k,v]of Object.entries(r.items))m[k]=(m[k]||0)+v;return m},{});
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>ymd(new Date());
+const fyNow=()=>{const d=new Date();const y=d.getMonth()>=3?d.getFullYear():d.getFullYear()-1;return pad(y%100)+pad((y+1)%100)};
+const ago=t=>{if(!t)return'never';const m=Math.round((Date.now()-new Date(t))/MIN);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
+const ST={free:{l:'Available',c:'#2e9e5b'},reserved:{l:'Reserved',c:'#7a5cd6'},occupied:{l:'Occupied',c:'#2f7de1'},running:{l:'Running',c:'#e67e12'},pending:{l:'Payment pending',s:'Pay due',c:'#d81b60'}};
+function toast(m){document.querySelectorAll('.toast').forEach(x=>x.remove());const d=document.createElement('div');d.className='toast';d.setAttribute('role','status');d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),3200)}
+const errMsg=e=>(e&&(e.message||e.error_description))||String(e||'Something went wrong');
+/* ---- error handling helpers ---- */
+function tq(p,ms=15000){let t;return Promise.race([Promise.resolve(p),new Promise((_,rej)=>{t=setTimeout(()=>rej(Object.assign(new Error('The server did not answer within '+Math.round(ms/1000)+' s'),{timeout:true})),ms)})]).finally(()=>clearTimeout(t))}
+const isNet=e=>!!e&&(!!e.timeout||/fetch|network|did not answer|offline|load failed|connection/i.test(errMsg(e)));
+const isAuthErr=e=>!!e&&(e.status===401||/jwt|token.*expired|expired.*token|invalid.*refresh|not signed in/i.test(errMsg(e)));
+function log(level,kind,msg,detail){try{msg=String(msg||'').slice(0,500);const now=Date.now();
+  const last=S.logs.find(l=>!l.sent&&l.kind===kind&&l.msg===msg&&now-l.t<10*MIN);
+  if(last){last.n=(last.n||1)+1;last.tl=now}
+  else{const l={t:now,level,kind,msg,detail:detail||{},sent:0};
+    if(ui.role==='owner'&&sb&&O.client){l.sent=1;try{sb.from('app_logs').insert({client_id:O.client.id,source:'admin',level,kind,message:msg,detail:Object.assign({screen:ui.view},detail||{}),app_version:VERSION,user_agent:navigator.userAgent.slice(0,200)}).then(()=>{},()=>{})}catch(e){}}
+    S.logs.unshift(l)}
+  if(S.logs.length>300)S.logs.length=300;
+  save()}catch(e){}}
+function lastErr(){return S.logs.find(l=>l.level==='error'||l.level==='warn')||null}
+function failedCount(){return S.orders.filter(o=>o.bad).length}
+function prune(){const d=new Date();d.setDate(d.getDate()-(RETAIN_DAYS-1));const cut=ymd(d);const before=S.orders.length;
+  S.orders=S.orders.filter(o=>!o.sy||o.bad||o.day>=cut);
+  S.bookings=S.bookings.filter(b=>b.status==='reserved'||(b.day&&b.day>=cut));
+  const lc=Date.now()-RETAIN_DAYS*1440*MIN;S.logs=S.logs.filter(l=>!l.sent||l.t>=lc).slice(0,300);
+  return before-S.orders.length}
+const lsKB=()=>{try{return Math.round(((localStorage.getItem(K)||'').length*2)/1024)}catch(e){return 0}};
+function diagRows(){const o=(S.cache&&S.cache.outlet)||{};
+  return[['App version',VERSION],['Environment',ENV==='test'?'Test':'Production'],['Store',(o.code||'—')+(o.name?' · '+o.name:'')],['Device',S.device?(String(S.device.id||'').slice(0,8)||'—')+' · registered to '+(S.device.code||''):'Not registered'],['Internet',navigator.onLine?'Online':'Offline'],['Server connection',sb?'Ready':'Not loaded'],['Last sync',S.lastSync?dmy(S.lastSync)+' '+hm(S.lastSync)+' ('+ago(S.lastSync)+')':'Never'],['Sync problem',S.syncErr||'None'],['Bills waiting to sync',String(pendingCount())],['Bills rejected by server',failedCount()?S.orders.filter(o=>o.bad).map(o=>o.inv).join(', '):'None'],['Next bill number',o.code?invFmt(S.seq.inv):'—'],['Data on this device',lsKB()+' KB'],['Device date and time',new Date().toLocaleString('en-IN')]]}
+function diagText(){return'Spice Route POS — support info\n'+diagRows().map(([k,v])=>k+': '+v).join('\n')+'\nLogged in as: '+(ui.role==='owner'?'admin':ui.role==='outlet'?'store':'nobody')+' · Screen: '+(ui.view||'login')+'\nBrowser: '+navigator.userAgent+'\n\nRecent problems:\n'+(S.logs.slice(0,15).map(l=>new Date(l.t).toLocaleString('en-IN')+' · '+l.level+' · '+l.kind+' · '+l.msg+(l.n>1?' (×'+l.n+')':'')).join('\n')||'None')}
+function copyDiag(){const t=diagText();const fallback=()=>openModal('<div class="sh"><h2>Support info</h2><button data-act="close">Close</button></div><p class="sm mut">Select all of this and send it to support.</p><textarea style="min-height:320px;font:12px/1.4 ui-monospace,monospace" readonly>'+esc(t)+'</textarea>',true);
+  try{navigator.clipboard.writeText(t).then(()=>toast('Support info copied. Paste it in a message to support.'),fallback)}catch(e){fallback()}}
+let crashed=false,clockBad=false;const dismissed={};
+function renderBanners(){const el=$('banners');if(!el)return;const list=[];
+  if(crashed)list.push(['crash','err','Something went wrong on this screen. Your bills are saved on this device.',[['reloadApp','Reload app'],['copyDiag','Copy support info']]]);
+  if(storageBad)list.push(['storage','err','This device could not save data. Do not clear the browser. Sync now and call support.',[['syncNow','Sync now'],['copyDiag','Copy support info']]]);
+  if(S.device&&ui.role==='outlet'){
+    const f=failedCount();if(f)list.push(['failed','err',f+(f>1?' bills were':' bill was')+' rejected by the server and kept on this device. Call support.',[['retryFailed','Retry'],['copyDiag','Copy support info']]]);
+    const old=S.orders.filter(o=>!o.sy&&!o.bad).reduce((m,o)=>Math.min(m,o.t),Infinity);
+    if(old<Date.now()-120*MIN)list.push(['stale','warn',pendingCount()+(pendingCount()===1?' bill has':' bills have')+' not reached the server for over 2 hours. Check the internet. If it continues, call support.',[['syncNow','Sync now'],['copyDiag','Copy support info']]]);
+    if(clockBad)list.push(['clock','warn','This device’s date or time is wrong, so bills may show the wrong date. Fix it in the device settings.',[]]);
+  }
+  el.innerHTML=list.filter(x=>!dismissed[x[0]]).map(([id,cls,txt,acts])=>'<div class="bnr '+cls+'" role="alert"><span>'+esc(txt)+'</span><span class="btns">'+acts.map(([a,l])=>'<button data-act="'+a+'">'+l+'</button>').join('')+'<button data-act="dismissBanner" data-id="'+id+'" aria-label="Hide this message">×</button></span></div>').join('')}
+let authHandled=false;
+async function authExpired(){if(authHandled)return;authHandled=true;log('warn','auth','Admin login expired');try{await sb.auth.signOut()}catch(e){}O.user=null;ui.role=null;ui.view=null;closeModal();render();toast('Your admin login has expired. Please log in again.');setTimeout(()=>authHandled=false,5000)}
+function csvCell(v){v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+const toCSV=rows=>rows.map(r=>r.map(csvCell).join(',')).join('\n');
+function download(name,text,type){try{const b=new Blob([text],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);toast('Downloading '+name)}catch(e){toast('Download was blocked here')}}
+async function hashPin(pin,salt){const s=salt+':'+pin;try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){let h=5381;for(let i=0;i<2000;i++)for(const ch of s+i)h=((h*33)^ch.charCodeAt(0))>>>0;return'f'+h.toString(16)}}
+
+/* ================= server ================= */
+let sb=null;
+try{if(window.supabase&&supabase.createClient)sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:AUTH_KEY}})}catch(e){sb=null}
+
+/* ================= local state (this device) ================= */
+function mkTable(id,sec){return{id,sec,status:'free',guests:0,waiter:'',since:null,rounds:[],draft:{},bill:null,keepInv:null,bk:null}}
+function defaults(){return{v:3,device:null,pinHash:null,cache:{outlet:null,client:null,menu:[]},cart:{},qType:'Dine-in',qPay:'Cash',tables:[],bookings:[],orders:[],seq:{token:1,kot:1,inv:1,fy:fyNow(),day:today(),bk:1},lastSync:0,syncErr:'',ltab:'outlet',logs:[]}}
+let S;
+try{S=JSON.parse(localStorage.getItem(K))}catch(e){}
+S=Object.assign(defaults(),S||{});S.seq=Object.assign(defaults().seq,S.seq||{});S.cache=Object.assign(defaults().cache,S.cache||{});S.db=SB_URL;if(!Array.isArray(S.logs))S.logs=[];
+let storageBad=false;
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(S));if(storageBad){storageBad=false;renderBanners()}}catch(e){if(!storageBad){storageBad=true;try{log('error','storage','Could not save data on this device: '+errMsg(e),{size_kb:Math.round(JSON.stringify(S).length/512)})}catch(_){}renderBanners()}}};
+let MI={};const rebuild=()=>{MI=Object.fromEntries((S.cache.menu||[]).map(x=>[x.id,x]))};rebuild();
+const OS=()=>Object.assign({fd:false,indoor:0,terrace:0,gst:5,svcPct:0},(S.cache.outlet&&S.cache.outlet.settings)||{});
+const CS=()=>Object.assign({footer:'Thank you! Visit again.',discMax:20,mgrCancel:true},(S.cache.client&&S.cache.client.settings)||{});
+function buildTables(){const s=OS(),old=S.tables||[],out=[];let n=1;
+  for(let i=0;i<(+s.indoor||0);i++,n++)out.push(mkTable('T'+n,'Indoor'));
+  for(let i=0;i<(+s.terrace||0);i++,n++)out.push(mkTable('T'+n,'Terrace'));
+  S.tables=out.map(t=>{const o=old.find(x=>x.id===t.id);return o?Object.assign(o,{sec:t.sec}):t}).concat(old.filter(o=>!out.find(t=>t.id===o.id)&&o.status!=='free'))}
+
+/* session (not saved) */
+const ui={role:null,view:null,mgr:'',q:{cat:'All',s:''},f:{cat:'All',s:''},m:'',sel:null,svc:false,cust:'',qd:{t:'%',v:0},td:{t:'%',v:0},tickets:null,busy:false};
+
+function roll(){const d=today(),f=fyNow();if(S.seq.day!==d){S.seq.day=d;S.seq.token=1;S.seq.kot=1}if(S.seq.fy!==f){S.seq.fy=f;S.seq.inv=1}}
+const prefix=()=>(S.cache.outlet&&S.cache.outlet.code)||'POS';
+const invFmt=n=>prefix()+'/'+S.seq.fy+'/'+String(n).padStart(5,'0');
+function invNo(){roll();return invFmt(S.seq.inv++)}
+function nextKot(){roll();return S.seq.kot++}
+const lines=m=>Object.entries(m).filter(([id])=>MI[id]).map(([id,q])=>({id,n:MI[id].name,p:MI[id].p,q,v:MI[id].veg}));
+function clampDisc(d,sub){if(!d||!(d.v>0))return{t:'%',v:0};const mx=+CS().discMax||0;if(d.t==='%')return{t:'%',v:Math.min(d.v,mx)};return{t:'amt',v:Math.min(d.v,r2(sub*mx/100))}}
+function calc(ls,o={}){const s=OS();const sub=r2(ls.reduce((a,l)=>a+l.p*l.q,0));
+  const d=o.disc||{v:0};let disc=0;if(d.v>0)disc=d.t==='%'?r2(sub*Math.min(d.v,100)/100):Math.min(r2(d.v),sub);
+  const after=r2(sub-disc);const sc=o.svc?r2(after*(+s.svcPct||0)/100):0;const base=after+sc;const g=+s.gst||0;
+  const cg=r2(base*g/200);const raw=base+cg*2;const tot=Math.round(raw);
+  return{sub,disc,dl:d.v>0?(d.t==='%'?d.v+'%':'flat'):'',sc,svcPct:+s.svcPct||0,g,cg,sg:cg,ro:r2(tot-raw),tot}}
+const liveMenu=()=>(S.cache.menu||[]).filter(x=>x.on);
+const cats=list=>[...new Set(list.map(x=>x.cat))];
+const tint=(c,list)=>TINTS[Math.max(0,cats(list||S.cache.menu||[]).indexOf(c))%TINTS.length];
+
+/* ================= sync ================= */
+let syncing=false,syncStart=0;
+async function sync(manual){
+  if(!S.device||!sb)return;
+  if(syncing){if(Date.now()-syncStart<60000)return;syncing=false;log('warn','sync','Sync was stuck for over a minute and was restarted')}
+  if(!navigator.onLine&&!manual){renderSync();return}
+  syncing=true;syncStart=Date.now();renderSync();
+  try{
+    for(let round=0;round<20;round++){
+      const pend=S.orders.filter(o=>!o.sy&&!o.bad).slice(0,100);
+      const logs=S.logs.filter(l=>!l.sent).slice(0,50);
+      const le=lastErr();
+      const info={v:VERSION,pending:pendingCount(),failed:failedCount(),ua:navigator.userAgent.slice(0,200),last_error:le?le.msg:'',last_error_t:le?le.t:''};
+      const {data,error}=await tq(sb.rpc('device_sync',{p_token:S.device.token,p_orders:pend,p_logs:logs.map(l=>({t:l.t,level:l.level,kind:l.kind,msg:l.msg,detail:Object.assign({},l.detail,l.n>1?{n:l.n,last:l.tl}:{})})),p_info:info}),25000);
+      if(error)throw error;
+      logs.forEach(l=>l.sent=1);
+      const saved=new Set(data.saved||[]);S.orders.forEach(o=>{if(saved.has(o.inv)){o.sy=1;delete o.bad}});
+      (data.rejected||[]).forEach(r=>{const o=S.orders.find(x=>x.inv===r.inv);if(o)o.bad=String(r.error||'Rejected by server').slice(0,200)});
+      (data.cancelled||[]).forEach(inv=>{const o=S.orders.find(x=>x.inv===inv);if(o&&o.st!=='cancelled'){o.st='cancelled';o.reason=o.reason||'Cancelled by admin';o.sy=1}});
+      applyServer(data);
+      if(data.now){const skew=Math.abs(+data.now-Date.now());const bad=skew>5*MIN;if(bad&&!clockBad)log('warn','clock','Device clock is off by about '+Math.round(skew/MIN)+' min');clockBad=bad}
+      S.lastSync=Date.now();S.syncErr='';prune();save();
+      if(!S.orders.some(o=>!o.sy&&!o.bad)&&!S.logs.some(l=>!l.sent))break;
+    }
+    if(manual)toast(failedCount()?'Synced, but '+failedCount()+' bill(s) were rejected':'Synced');
+  }catch(e){const m=errMsg(e);S.syncErr=m;
+    if(/not registered|deactivated/i.test(m)){syncing=false;deviceRevoked();return}
+    log(isNet(e)?'warn':'error',isNet(e)?'network':'sync','Sync failed: '+m,{waiting:pendingCount()});save();
+    if(manual)toast('Sync failed: '+m)}
+  finally{syncing=false;renderSync();if(ui.role==='outlet'&&$('modal').hidden&&ui.view==='today')renderToday()}
+}
+function applyServer(data){
+  const before=JSON.stringify([OS().indoor,OS().terrace]);
+  S.cache.outlet=data.outlet||S.cache.outlet;S.cache.client=data.client||S.cache.client;
+  if(Array.isArray(data.menu))S.cache.menu=data.menu.map(m=>({id:String(m.id),name:String(m.name),cat:String(m.cat||'Other'),p:Number(m.p)||0,veg:m.veg!==false,art:ARTS[m.art]?m.art:'roll',a:okCol(m.a),on:m.on!==false}));
+  rebuild();
+  const mx=data.seq&&data.seq[S.seq.fy];if(mx&&+mx>=S.seq.inv)S.seq.inv=+mx+1;
+  if(JSON.stringify([OS().indoor,OS().terrace])!==before||!S.tables.length)buildTables();
+  if(ui.role==='outlet')renderHeader();
+}
+function deviceRevoked(){S.device=null;S.pinHash=null;save();ui.role=null;closeModal();render();toast('This device was deactivated by the admin. Register it again with a new code.')}
+function pendingCount(){return S.orders.filter(o=>!o.sy&&!o.bad).length}
+function renderSync(){const el=$('syncChip');if(!el)return;const p=pendingCount();
+  let cls='',txt;
+  if(syncing)txt='Syncing…';
+  else if(!navigator.onLine){cls='warn';txt='Offline · '+p+' waiting'}
+  else if(S.syncErr){cls='err';txt='Sync problem · '+p+' waiting'}
+  else if(failedCount()){cls='err';txt=failedCount()+' rejected'}
+  else txt=p?p+' waiting':'Synced '+ago(S.lastSync);
+  el.className='sync '+cls;el.innerHTML='<i></i>'+esc(txt);el.title=S.syncErr||'';renderBanners()}
+setInterval(()=>sync(false),30000);
+addEventListener('online',()=>{log('info','network','Internet connection came back');sync(false)});addEventListener('offline',()=>{log('info','network','Internet connection lost');renderSync()});
+
+/* ================= menu grid (outlet) ================= */
+function chips(scope){return['All',...cats(liveMenu())].map(c=>'<button data-act="cat" data-scope="'+scope+'" data-c="'+esc(c)+'" aria-pressed="'+(ui[scope].cat===c)+'">'+esc(c)+'</button>').join('')}
+function menu(scope,qm){
+  const f=ui[scope],s=f.s.trim().toLowerCase();
+  const list=liveMenu().filter(it=>(f.cat==='All'||it.cat===f.cat)&&(!s||(it.name+' '+it.cat).toLowerCase().includes(s)));
+  if(!list.length)return'<div class="empty">'+(s?'No dishes match “'+esc(f.s)+'”.':'No items on sale yet. The admin adds items in Menu.')+'</div>';
+  return list.map(it=>{const q=qm[it.id]||0,id=esc(it.id);
+    const ctl=q?'<div class="qty"><button data-act="dec" data-scope="'+scope+'" data-id="'+id+'" aria-label="Remove one '+esc(it.name)+'">−</button><span>'+q+'</span><button data-act="inc" data-scope="'+scope+'" data-id="'+id+'" aria-label="Add one '+esc(it.name)+'">+</button></div>':'<button class="add" data-act="inc" data-scope="'+scope+'" data-id="'+id+'">Add</button>';
+    return'<div class="item"><div class="pic" style="background:'+tint(it.cat)+'">'+pic(it)+'</div><div class="info"><div class="nm"><span class="dot '+(it.veg?'v':'n')+'" title="'+(it.veg?'Veg':'Non-veg')+'"></span>'+esc(it.name)+'</div><div class="row"><span class="pr">'+inr(it.p)+'</span>'+ctl+'</div></div></div>'}).join('');
+}
+function totHTML(c){return'<div class="tot"><div><span>Subtotal</span><span>'+inr(c.sub,2)+'</span></div>'+(c.disc?'<div><span>Discount'+(c.dl&&c.dl!=='flat'?' '+esc(c.dl):'')+'</span><span>−'+inr(c.disc,2)+'</span></div>':'')+(c.sc?'<div><span>Service charge '+c.svcPct+'%</span><span>'+inr(c.sc,2)+'</span></div>':'')+'<div class="mut"><span>CGST '+(c.g/2)+'%</span><span>'+inr(c.cg,2)+'</span></div><div class="mut"><span>SGST '+(c.g/2)+'%</span><span>'+inr(c.sg,2)+'</span></div><div class="mut"><span>Round off</span><span>'+inr(c.ro,2)+'</span></div><div class="g"><span>Total</span><span>'+inr(c.tot)+'</span></div></div>'}
+function lineList(m,scope){return'<ul class="cl">'+Object.entries(m).filter(([id])=>MI[id]).map(([id,q])=>{const it=MI[id];return'<li><span>'+esc(it.name)+'<br><span class="sm mut">'+inr(it.p)+' each</span></span><div class="qty"><button data-act="dec" data-scope="'+scope+'" data-id="'+esc(id)+'" aria-label="Remove one">−</button><span>'+q+'</span><button data-act="inc" data-scope="'+scope+'" data-id="'+esc(id)+'" aria-label="Add one">+</button></div><b>'+inr(it.p*q)+'</b></li>'}).join('')+'</ul>'}
+function discHTML(key,d){const mx=+CS().discMax||0;if(!mx)return'';return'<div class="fld"><label for="'+key+'V">Discount (up to '+mx+'%)</label><div class="dsc"><input id="'+key+'V" type="number" min="0" step="1" inputmode="decimal" value="'+(d.v||'')+'" placeholder="0"><select id="'+key+'T" aria-label="Discount type"><option value="%"'+(d.t==='%'?' selected':'')+'>%</option><option value="amt"'+(d.t==='amt'?' selected':'')+'>₹</option></select></div></div>'}
+
+/* ================= counter ================= */
+function renderQSR(){
+  if(!S.cache.outlet){$('qMenu').innerHTML='<div class="empty">Waiting for the first sync to download this store’s menu. Check the internet connection, then tap “Sync now” in Today.</div>';$('cart').innerHTML='';$('qChips').innerHTML='';return}
+  $('qChips').innerHTML=chips('q');$('qMenu').innerHTML=menu('q',S.cart);
+  const ls=lines(S.cart),n=cnt(S.cart),sub=ls.reduce((a,l)=>a+l.p*l.q,0);ui.qd=clampDisc(ui.qd,sub);const c=calc(ls,{disc:ui.qd});roll();
+  const opt=(k,v)=>'<button data-act="opt" data-k="'+k+'" data-v="'+v+'" aria-pressed="'+(S[k]===v)+'">'+v+'</button>';
+  $('cart').innerHTML='<div class="th"><div><h2>Token '+S.seq.token+'</h2><span class="sm mut">Next bill '+esc(invFmt(S.seq.inv))+'</span></div><span class="pill">'+n+' item'+(n===1?'':'s')+'</span></div>'+
+   (n?lineList(S.cart,'q')+discHTML('qd',ui.qd)+totHTML(c):'<div class="empty">Tap <b>Add</b> on a dish to start the order.</div>')+
+   '<div class="fld"><span class="lbl">Order type</span><div class="opts">'+opt('qType','Dine-in')+opt('qType','Takeaway')+opt('qType','Delivery')+'</div></div>'+
+   '<div class="fld"><label for="cust">Customer name (optional)</label><input id="cust" value="'+esc(ui.cust)+'" autocomplete="off" maxlength="40"></div>'+
+   '<div class="fld"><span class="lbl">Payment</span><div class="opts">'+opt('qPay','Cash')+opt('qPay','UPI')+opt('qPay','Card')+'</div></div>'+
+   '<button class="pri big" data-act="place" '+(n?'':'disabled')+'>Place order &amp; print bill + KOT</button>'+
+   (n?'<button class="big" data-act="clearCart">Clear order</button>':'')+
+   '<div class="hist"><h3>Recent bills</h3><ul class="cl">'+(S.orders.filter(o=>o.mode==='Counter'&&o.day===today()).slice(0,5).map(o=>'<li><span>Token '+o.token+' · '+esc(o.type)+(o.cust?' · '+esc(o.cust):'')+'<br><span class="sm mut">'+esc(o.inv)+' · '+hm(o.t)+' · '+esc(o.pay)+(o.st==='cancelled'?' · cancelled':'')+'</span></span><b>'+inr(o.c.tot)+'</b><button data-act="reprint" data-inv="'+esc(o.inv)+'">Reprint</button></li>').join('')||'<li class="mut">No bills yet today.</li>')+'</ul></div>';
+  $('mbar').classList.toggle('on',n>0);$('mbarT').textContent=n+' item'+(n===1?'':'s')+' · '+inr(c.tot);
+}
+
+/* ================= tickets ================= */
+function head(){const c=S.cache.client||{},o=S.cache.outlet||{};const addr=[o.address,o.city].filter(Boolean).join(', ');
+  return'<h3>'+esc(c.name||o.name||'')+'</h3><div class="c">'+(o.name&&o.name!==c.name?esc(o.name)+'<br>':'')+(addr?esc(addr)+'<br>':'')+(o.phone?'Ph: '+esc(o.phone)+'<br>':'')+(o.gstin?'GSTIN: '+esc(o.gstin):'')+'</div>'}
+function billTk(o,label){const c=o.c;
+  const meta=[['Bill no',o.inv]].concat(o.token?[['Token',String(o.token)]]:[]).concat([['Date',dmy(o.t)+' '+hm(o.t)]]).concat(o.table?[['Table',o.table],['Guests',String(o.guests||'')]]:[['Type',o.type]]).concat(o.cust?[['Customer',o.cust]]:[]).concat(o.pay?[['Payment',o.pay]]:[]);
+  return'<div class="tk b">'+head()+'<div class="ban">'+esc(label||'TAX INVOICE')+'</div>'+(o.st==='cancelled'?'<div class="void">CANCELLED'+(o.reason?' · '+esc(o.reason):'')+'</div>':'')+'<table>'+meta.map(([k,v])=>'<tr><td>'+esc(k)+'</td><td class="r">'+esc(v)+'</td></tr>').join('')+'</table><hr><table><tr><td><b>Item</b></td><td class="r"><b>Qty</b></td><td class="r"><b>Amt</b></td></tr>'+
+  o.lines.map(l=>'<tr><td>'+esc(l.n)+'<br><small>@'+l.p+'</small></td><td class="r">'+l.q+'</td><td class="r">'+(l.p*l.q).toFixed(2)+'</td></tr>').join('')+
+  '</table><hr><table><tr><td>Subtotal</td><td class="r">'+c.sub.toFixed(2)+'</td></tr>'+(c.disc?'<tr><td>Discount</td><td class="r">-'+c.disc.toFixed(2)+'</td></tr>':'')+(c.sc?'<tr><td>Service charge '+c.svcPct+'%</td><td class="r">'+c.sc.toFixed(2)+'</td></tr>':'')+'<tr><td>CGST '+(c.g/2)+'%</td><td class="r">'+c.cg.toFixed(2)+'</td></tr><tr><td>SGST '+(c.g/2)+'%</td><td class="r">'+c.sg.toFixed(2)+'</td></tr><tr><td>Round off</td><td class="r">'+c.ro.toFixed(2)+'</td></tr><tr class="gt"><td>TOTAL</td><td class="r">'+inr(c.tot,2)+'</td></tr></table><hr><div class="c">'+esc(CS().footer)+'<br><small>Powered by Spice Route POS</small></div></div>'}
+function kotTk(k){return'<div class="tk k"><div class="c">'+esc((S.cache.client&&S.cache.client.name)||'')+' · '+esc(prefix())+'</div><h3>KOT #'+k.kot+'</h3><div class="ban">KITCHEN ORDER TICKET</div><table>'+k.meta.map(([a,b])=>'<tr><td>'+esc(a)+'</td><td class="r">'+esc(b)+'</td></tr>').join('')+'</table><hr><table><tr><td><b>Item</b></td><td class="r"><b>Qty</b></td></tr>'+
+  k.lines.map(l=>'<tr class="kq"><td>'+esc(l.n)+(l.v?'':' (NV)')+'</td><td class="r">'+l.q+'</td></tr>').join('')+'</table><hr><div class="c">Total items: '+k.lines.reduce((s,l)=>s+l.q,0)+'</div></div>'}
+function tkText(tk){const d=document.createElement('div');d.innerHTML=tk;return[...d.querySelectorAll('.tk')].map(x=>[...x.children].map(e=>e.tagName==='TABLE'?[...e.rows].map(r=>[...r.cells].map(c=>c.innerText.replace(/\n/g,' ')).join('  ')).join('\n'):e.tagName==='HR'?'--------------------------------':e.innerText).join('\n')).join('\n\n========\n\n')}
+function showTickets(title,html){ui.tickets=html;const hb=html.includes('tk b'),hk=html.includes('tk k');
+  openModal('<div class="sh np"><h2>'+esc(title)+'</h2><button data-act="close">Close</button></div><div class="tks">'+html+'</div><div class="tkacts np">'+(hb&&hk?'<button class="pri" data-act="print" data-pm="both">Print both</button><button data-act="print" data-pm="bill">Print bill</button><button data-act="print" data-pm="kot">Print KOT</button>':'<button class="pri" data-act="print" data-pm="both">Print</button>')+'<button data-act="copyTk">Copy as text</button></div><p class="sm mut np" style="text-align:center">Use “Print bill” and “Print KOT” to send each ticket to a different printer. Each ticket prints on its own 80 mm page.</p>')}
+function printCounter(o){showTickets('Token '+o.token,billTk(o,'TAX INVOICE')+kotTk({kot:o.kot,lines:o.lines,meta:[['Token',String(o.token)],['Time',hm(o.t)],['Type',o.type]].concat(o.cust?[['Name',o.cust]]:[])}))}
+
+/* ================= tables ================= */
+function renderFD(){
+  const c={};S.tables.forEach(t=>c[t.status]=(c[t.status]||0)+1);
+  $('legend').innerHTML=Object.entries(ST).map(([k,v])=>'<span class="lg" style="--c:'+v.c+'"><i></i>'+v.l+' <b>'+(c[k]||0)+'</b></span>').join('');
+  const secs=[...new Set(S.tables.map(t=>t.sec))];
+  $('floor').innerHTML=secs.map(sec=>'<h3 class="sec">'+esc(sec)+'</h3><div class="floor">'+S.tables.filter(t=>t.sec===sec).map(t=>{
+    const st=ST[t.status];let sub='';
+    if(t.status==='free')sub='Ready';
+    else if(t.status==='reserved'){const b=S.bookings.find(x=>x.id===t.bk);sub=b?esc(b.time)+' · '+esc(b.name):'Reserved'}
+    else{const mins=Math.max(0,Math.round((Date.now()-t.since)/MIN));sub=t.guests+' guests · '+mins+' min';if(t.rounds.length)sub+='<br>'+inr(calc(lines(merge(t.rounds))).tot)}
+    return'<button class="tbl" style="--c:'+st.c+'" data-act="sel" data-id="'+t.id+'" aria-pressed="'+(ui.sel===t.id)+'"><span class="tn"><b>'+t.id+'</b><span class="tag">'+(st.s||st.l)+'</span></span><small>'+sub+'</small></button>'}).join('')+'</div>').join('')||'<div class="empty">No tables set up for this store.</div>';
+  const bks=S.bookings.filter(b=>b.status==='reserved').sort((a,b)=>a.time.localeCompare(b.time));
+  $('bkList').innerHTML=bks.map(b=>'<li><span class="tm">'+esc(b.time)+'</span><span class="who"><b>'+esc(b.name)+'</b><br><span class="sm mut">'+b.pax+' guests · '+esc(b.phone||'no phone')+' · '+(b.table?'Table '+esc(b.table):'No table yet')+'</span></span><span class="acts">'+(b.table?'<button class="pri" data-act="seatBk" data-id="'+b.id+'">Seat</button>':'<button data-act="assignBk" data-id="'+b.id+'">Assign</button>')+'<button data-act="cancelBk" data-id="'+b.id+'">Cancel</button></span></li>').join('')||'<li class="mut">No upcoming bookings.</li>';
+  renderTP();
+}
+function tableRec(t){const ls=lines(merge(t.rounds));return{inv:t.bill.inv,t:t.bill.t,mode:'Table',type:'Table',table:t.id+' ('+t.sec+')',guests:t.guests,lines:ls,c:calc(ls,{svc:t.bill.svc,disc:t.bill.disc}),pay:''}}
+function renderTP(){
+  const t=S.tables.find(x=>x.id===ui.sel);
+  if(!t){$('tp').innerHTML='<div class="empty">Select a table on the floor plan.</div>';return}
+  const st=ST[t.status];
+  let h='<div class="th"><div><h2>Table '+t.id+'</h2><span class="sm mut">'+esc(t.sec)+(t.waiter?' · '+esc(t.waiter):'')+(t.since&&t.status!=='reserved'?' · seated '+hm(t.since):'')+'</span></div><span class="pill" style="--c:'+st.c+'">'+st.l+'</span></div>';
+  if(t.status==='free'){
+    h+='<div class="two"><div class="fld"><label for="gN">Guests</label><input id="gN" type="number" min="1" max="30" value="2"></div><div class="fld"><label for="gW">Waiter (optional)</label><input id="gW" maxlength="20"></div></div><div class="acts2"><button class="pri big" data-act="seat">Seat guests</button><button class="big" data-act="newBk" data-t="'+t.id+'">Reserve this table</button></div>';
+  }else if(t.status==='reserved'){
+    const b=S.bookings.find(x=>x.id===t.bk);
+    h+=(b?'<div class="rnd"><h4><span>Booking</span><span>'+esc(b.time)+'</span></h4><div><b>'+esc(b.name)+'</b><span>'+b.pax+' guests</span></div><div class="sm mut">'+esc(b.phone)+'</div></div>':'')+'<div class="acts2"><button class="pri big" data-act="seatBk" data-id="'+(b?b.id:'')+'">Guests arrived · seat now</button><button class="big" data-act="cancelBk" data-id="'+(b?b.id:'')+'">Cancel booking</button></div>';
+  }else{
+    h+=t.rounds.map((r,i)=>'<div class="rnd"><h4><span>KOT #'+r.kot+' · '+(i?'Re-order '+i:'First order')+'</span><span>'+hm(r.t)+'</span></h4>'+Object.entries(r.items).filter(([id])=>MI[id]).map(([id,q])=>'<div><span>'+q+' × '+esc(MI[id].name)+'</span><span>'+inr(MI[id].p*q)+'</span></div>').join('')+'</div>').join('');
+    const dn=cnt(t.draft);
+    if(t.status!=='pending'){
+      h+='<div class="rnd draft"><h4><span>'+(t.rounds.length?'New re-order (not sent)':'New order (not sent)')+'</span><span>'+dn+' items</span></h4>'+(dn?lineList(t.draft,'f'):'<div class="sm mut">Add dishes, then send the KOT to the kitchen.</div>')+'</div>';
+      h+='<div class="acts2"><div class="two"><button data-act="openMenu">Add items</button><button class="pri" data-act="sendKot" '+(dn?'':'disabled')+'>Send KOT</button></div>';
+      if(t.rounds.length){const sub=lines(merge(t.rounds)).reduce((a,l)=>a+l.p*l.q,0);ui.td=clampDisc(ui.td,sub);h+=discHTML('td',ui.td)+(OS().svcPct>0?'<label class="chk sm"><input type="checkbox" id="svc" '+(ui.svc?'checked':'')+'> Add '+OS().svcPct+'% service charge (optional, ask the guest)</label>':'')+'<button class="big" style="background:'+ST.pending.c+';color:#fff" data-act="genBill" '+(dn?'disabled title="Send or clear the pending items first"':'')+'>Generate bill</button>'}
+      else h+='<button class="big" data-act="release">Release table</button>';
+      h+='</div>';
+      if(t.rounds.length)h+='<h3 style="margin:14px 0 4px;font-size:16px">Running total</h3>'+totHTML(calc(lines(merge(t.rounds)),{svc:ui.svc,disc:ui.td}));
+    }else{
+      h+=totHTML(tableRec(t).c)+'<div class="fld"><span class="lbl">Settle payment · Bill '+esc(t.bill.inv)+'</span><div class="opts"><button class="pri" data-act="settle" data-p="Cash">Cash</button><button class="pri" data-act="settle" data-p="UPI">UPI</button><button class="pri" data-act="settle" data-p="Card">Card</button></div></div><div class="acts2"><div class="two"><button data-act="rebill">Reprint bill</button><button data-act="reopen">Reopen for more</button></div></div>';
+    }
+  }
+  $('tp').innerHTML=h;
+}
+
+/* ================= today (outlet) ================= */
+const dayOrders=d=>S.orders.filter(o=>o.day===d);
+function renderToday(){
+  const all=dayOrders(today()),paid=all.filter(o=>o.st==='paid'),can=all.filter(o=>o.st==='cancelled');
+  const net=paid.reduce((s,o)=>s+o.c.tot,0);const pay={Cash:0,UPI:0,Card:0};paid.forEach(o=>pay[o.pay]=(pay[o.pay]||0)+o.c.tot);
+  const mx=Math.max(1,...Object.values(pay));const p=pendingCount();
+  $('todayBody').innerHTML='<div class="kpis"><div class="kpi main"><span class="lbl">Net sales</span><b>'+inr(net)+'</b></div><div class="kpi"><span class="lbl">Bills</span><b>'+paid.length+'</b></div><div class="kpi"><span class="lbl">Cancelled</span><b>'+can.length+'</b></div><div class="kpi"><span class="lbl">Waiting to sync</span><b>'+p+'</b><span class="sm mut">Last sync '+ago(S.lastSync)+'</span></div></div>'+
+   
+   '<div class="cols"><div class="box"><h3>Payment split</h3>'+Object.entries(pay).map(([k,v])=>'<div class="hb"><span>'+k+'</span><i style="width:'+(v/mx*100)+'%"></i><b>'+inr(v)+'</b></div>').join('')+'</div></div>'+
+   '<div class="box"><h3>Bills today ('+all.length+')</h3>'+(all.length?'<div class="scroll"><table class="bills"><thead><tr><th>Bill no</th><th>Time</th><th>Order</th><th>Payment</th><th class="r">Amount</th><th>Status</th><th></th></tr></thead><tbody>'+all.map(o=>'<tr class="'+(o.st==='cancelled'?'x':'')+'"><td>'+esc(o.inv)+'</td><td>'+hm(o.t)+'</td><td>'+(o.mode==='Table'?esc(o.table):'Token '+o.token+' · '+esc(o.type))+'</td><td>'+esc(o.pay)+'</td><td class="r amt">'+inr(o.c.tot)+'</td><td><span class="st'+(o.st==='cancelled'?' c':'')+'" title="'+esc(o.reason||'')+'">'+(o.st==='cancelled'?'Cancelled':'Paid')+'</span> '+(o.bad?'<span class="st c" title="'+esc(o.bad)+'">Rejected</span>':o.sy?'':'<span class="st w">Not synced</span>')+'</td><td><button data-act="reprint" data-inv="'+esc(o.inv)+'">Reprint</button> '+(o.st==='paid'&&CS().mgrCancel?'<button class="dng" data-act="cancelBill" data-inv="'+esc(o.inv)+'">Cancel</button>':'')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="mut">No bills yet today.</p>')+'</div>'+
+   '<div class="box" style="margin-top:18px"><h3>Device and support</h3><div class="sm" style="display:grid;gap:4px;margin-bottom:12px">'+diagRows().map(([k,v])=>'<div><span class="mut">'+esc(k)+':</span> '+esc(v)+'</div>').join('')+'</div><div class="btns"><button data-act="syncNow">Sync now</button>'+(failedCount()?'<button data-act="retryFailed">Retry rejected bills</button>':'')+'<button data-act="copyDiag">Copy support info</button><button data-act="reloadApp">Reload app</button></div><p class="sm mut" style="margin:10px 0 0">This device keeps '+RETAIN_DAYS+' days of synced bills. Older bills are in the admin’s Reports.</p></div>';
+}
+function dayEndTk(d){const all=dayOrders(d),paid=all.filter(o=>o.st==='paid'),can=all.filter(o=>o.st==='cancelled');
+  const sum=f=>paid.reduce((s,o)=>s+f(o),0);const pay={};paid.forEach(o=>pay[o.pay]=(pay[o.pay]||0)+o.c.tot);
+  const row=(k,v)=>'<tr><td>'+esc(k)+'</td><td class="r">'+esc(v)+'</td></tr>';
+  return'<div class="tk b">'+head()+'<div class="ban">DAY-END REPORT</div><table>'+row('Date',d.split('-').reverse().join('/'))+row('Printed',hm(Date.now()))+row('Manager',ui.mgr||'')+row('Bills',String(paid.length))+(paid.length?row('From',paid[paid.length-1].inv)+row('To',paid[0].inv):'')+'</table><hr><table>'+row('Gross (before disc.)',sum(o=>o.c.sub).toFixed(2))+row('Discounts','-'+sum(o=>o.c.disc).toFixed(2))+row('Service charge',sum(o=>o.c.sc).toFixed(2))+row('CGST',sum(o=>o.c.cg).toFixed(2))+row('SGST',sum(o=>o.c.sg).toFixed(2))+row('Round off',sum(o=>o.c.ro).toFixed(2))+'<tr class="gt"><td>NET SALES</td><td class="r">'+inr(sum(o=>o.c.tot),2)+'</td></tr></table><hr><table>'+Object.entries(pay).map(([k,v])=>row(k,v.toFixed(2))).join('')+'</table><hr><table>'+row('Cancelled bills',String(can.length))+row('Cancelled value',can.reduce((s,o)=>s+o.c.tot,0).toFixed(2))+row('Not yet synced',String(all.filter(o=>!o.sy).length))+'</table><hr><div class="c">Signature: ____________</div></div>'}
+
+/* ================= admin console ================= */
+const O={user:null,client:null,outlets:[],devices:[],menu:[],rep:null,bills:[]};
+async function q(p,ms){const {data,error}=await tq(p,ms);if(error){if(ui.role==='owner'&&isAuthErr(error))authExpired();throw error}return data}
+async function ownerLoad(){
+  O.client=await q(sb.rpc('ensure_client',{p_name:'My business'}));
+  const [outs,devs]=await Promise.all([q(sb.from('outlets').select('*').order('code',{ascending:true})),q(sb.from('devices').select('id,outlet_id,name,active,last_seen,created_at,app_version,pending,failed,last_error,last_error_at').order('created_at',{ascending:true}))]);
+  O.outlets=outs||[];O.devices=devs||[];
+}
+async function ownerMenuLoad(){O.menu=(await q(sb.from('menu_items').select('*').eq('client_id',O.client.id).eq('deleted',false).order('sort',{ascending:true})))||[]}
+const CSo=()=>Object.assign({footer:'Thank you! Visit again.',discMax:20,mgrCancel:true},(O.client&&O.client.settings)||{});
+const outletById=id=>O.outlets.find(o=>o.id===id)||{};
+function devStatus(d){if(!d.active)return{cls:'c',t:'Deactivated'};const m=d.last_seen?(Date.now()-new Date(d.last_seen))/MIN:1e9;let h=m<15?{cls:'',t:'Online'}:{cls:m<180?'w':'c',t:'Seen '+ago(d.last_seen)};if(d.failed>0)h={cls:'c',t:d.failed+' rejected · '+h.t};else if(d.pending>0&&m>=15)h.t+=' · '+d.pending+' waiting';return h}
+function devHealth(oid){const ds=O.devices.filter(d=>d.outlet_id===oid&&d.active);if(!ds.length)return{cls:'w',t:'No device'};if(ds.some(d=>d.failed>0))return{cls:'c',t:'Rejected bills'};const last=Math.max(...ds.map(d=>d.last_seen?new Date(d.last_seen).getTime():0));const m=(Date.now()-last)/MIN;return m<15?{cls:'',t:'Online'}:{cls:m<180?'w':'c',t:'Seen '+ago(last)}}
+
+async function renderDash(){
+  $('dashTitle').textContent='Today · '+new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'});
+  try{const [r,errs]=await Promise.all([q(sb.rpc('report_summary',{p_from:today(),p_to:today(),p_outlet:null})),q(sb.from('app_logs').select('id').eq('level','error').gte('occurred_at',new Date(Date.now()-864e5).toISOString()).limit(500)).catch(()=>null)]);const nErr=errs?errs.length:'—';
+    const by=Object.fromEntries((r.by_outlet||[]).map(x=>[x.id,x]));
+    const mx=Math.max(1,...(r.by_outlet||[]).map(x=>+x.net));
+    $('dashBody').innerHTML='<div class="kpis"><div class="kpi main"><span class="lbl">Net sales, all stores</span><b>'+inr(r.net)+'</b></div><div class="kpi"><span class="lbl">Bills</span><b>'+r.bills+'</b></div><div class="kpi"><span class="lbl">Average bill</span><b>'+inr(r.bills?r.net/r.bills:0)+'</b></div><div class="kpi"><span class="lbl">Stores</span><b>'+O.outlets.filter(o=>o.active).length+'</b></div><div class="kpi"><span class="lbl">Cancelled</span><b>'+r.cancelled+' · '+inr(r.cancelled_amt)+'</b></div><div class="kpi"'+(nErr>0?' style="background:#fde8e6"':'')+'><span class="lbl">Problems, last 24 h</span><b>'+nErr+'</b>'+(nErr>0?'<button class="linkb" data-act="view" data-v="support">See Support</button>':'')+'</div></div>'+
+    (O.outlets.length?'<div class="cols"><div class="box"><h3>Sales by store</h3>'+(r.by_outlet||[]).map(x=>'<div class="hb"><span>'+esc(x.code)+' · '+esc(x.city||x.name)+'</span><i style="width:'+(x.net/mx*100)+'%"></i><b>'+inr(x.net)+' · '+x.bills+'</b></div>').join('')+'</div><div class="box"><h3>Store devices</h3><ul class="cl health">'+O.outlets.filter(o=>o.active).map(o=>{const h=devHealth(o.id);return'<li><span><b>'+esc(o.code)+'</b> · '+esc(o.name)+'</span><span class="st '+h.cls+'">'+esc(h.t)+'</span><b>'+inr((by[o.id]||{}).net)+'</b></li>'}).join('')+'</ul></div></div>':'<div class="box"><h3>Start here</h3><p>Add your first store, then register its device with a pairing code.</p><button class="pri" data-act="goOutlets">Go to Stores</button></div>');
+  }catch(e){$('dashBody').innerHTML='<div class="empty">Could not load: '+esc(errMsg(e))+'<br><button class="pri" data-act="refresh" style="margin-top:10px">Try again</button></div>'}
+}
+function renderOutlets(){
+  $('outletsBody').innerHTML=O.outlets.length?'<div class="ocards">'+O.outlets.map(o=>{const ds=O.devices.filter(d=>d.outlet_id===o.id);const s=o.settings||{};
+    return'<div class="oc'+(o.active?'':' off')+'"><div class="oh"><div><b>'+esc(o.code)+'</b>'+esc(o.name)+'<br><span class="sm mut">'+esc([o.city,o.state].filter(Boolean).join(', ')||'No city')+' · GSTIN '+esc(o.gstin||'—')+'</span></div><span class="st'+(o.active?'':' c')+'">'+(o.active?'Active':'Inactive')+'</span></div>'+
+    '<div class="sm">Manager: <b>'+esc(o.manager_name||'—')+'</b> · PIN '+(o.manager_pin_hash?'set':'<b style="color:#a3231e">not set</b>')+' · GST '+(s.gst??5)+'% · '+(s.fd?((+s.indoor||0)+(+s.terrace||0))+' tables':'counter only')+'</div>'+
+    (ds.length?ds.map(d=>'<div class="dv"><span>'+esc(d.name)+' <span class="sm mut">· seen '+ago(d.last_seen)+'</span></span><button data-act="devToggle" data-id="'+d.id+'" class="'+(d.active?'dng':'')+'">'+(d.active?'Deactivate':'Activate')+'</button></div>').join(''):'<div class="sm mut">No device registered yet.</div>')+
+    '<div class="btns"><button class="pri" data-act="pairCode" data-id="'+o.id+'">Register device</button><button data-act="editOutlet" data-id="'+o.id+'">Edit</button><button data-act="outToggle" data-id="'+o.id+'">'+(o.active?'Deactivate store':'Activate store')+'</button></div></div>'}).join('')+'</div>':'<div class="box"><h3>No stores yet</h3><p>Add a store for each location. Each gets its own bill number prefix, GSTIN and manager PIN.</p><button class="pri" data-act="newOutlet">Add store</button></div>';
+}
+function outletForm(id){const o=id?outletById(id):{code:'',name:'',address:'',city:'',state:'',gstin:'',phone:'',manager_name:'',settings:{gst:5,svcPct:0,fd:false,indoor:0,terrace:0}};const s=Object.assign({gst:5,svcPct:0,fd:false,indoor:0,terrace:0},o.settings||{});
+  openModal('<div class="sh"><h2>'+(id?'Edit '+esc(o.code):'Add store')+'</h2><button data-act="close">Close</button></div><form id="ofF" autocomplete="off">'+
+  '<div class="two"><div class="fld"><label for="fCode">Store code (bill prefix)</label><input id="fCode" required maxlength="5" style="text-transform:uppercase" value="'+esc(o.code)+'" '+(id?'disabled':'')+' placeholder="KC01"></div><div class="fld"><label for="fName">Store name</label><input id="fName" required maxlength="60" value="'+esc(o.name)+'" placeholder="Karak Chaa – Banjara Hills"></div></div>'+
+  '<div class="fld"><label for="fAddr">Address</label><input id="fAddr" maxlength="160" value="'+esc(o.address)+'"></div>'+
+  '<div class="two"><div class="fld"><label for="fCity">City</label><input id="fCity" maxlength="40" value="'+esc(o.city)+'"></div><div class="fld"><label for="fState">State</label><input id="fState" maxlength="40" value="'+esc(o.state)+'"></div></div>'+
+  '<div class="two"><div class="fld"><label for="fGst">GSTIN</label><input id="fGst" maxlength="15" style="text-transform:uppercase" value="'+esc(o.gstin)+'"></div><div class="fld"><label for="fPhone">Phone</label><input id="fPhone" maxlength="20" inputmode="tel" value="'+esc(o.phone)+'"></div></div>'+
+  '<div class="two"><div class="fld"><label for="fTax">GST %</label><input id="fTax" type="number" min="0" max="28" step="0.5" value="'+s.gst+'"></div><div class="fld"><label for="fSvc">Service charge % (tables)</label><input id="fSvc" type="number" min="0" max="20" step="0.5" value="'+s.svcPct+'"></div></div>'+
+  '<label class="chk"><input type="checkbox" id="fFd" '+(s.fd?'checked':'')+'> Table service at this store</label>'+
+  '<div class="two"><div class="fld"><label for="fIn">Indoor tables</label><input id="fIn" type="number" min="0" max="60" value="'+s.indoor+'"></div><div class="fld"><label for="fTer">Terrace / outside tables</label><input id="fTer" type="number" min="0" max="60" value="'+s.terrace+'"></div></div>'+
+  '<div class="two"><div class="fld"><label for="fMgr">Manager name</label><input id="fMgr" maxlength="40" value="'+esc(o.manager_name)+'"></div><div class="fld"><label for="fPin">'+(id?'New manager PIN (leave blank to keep)':'Manager PIN (4–6 digits)')+'</label><input id="fPin" type="password" inputmode="numeric" maxlength="6" '+(id?'':'required')+'></div></div>'+
+  '<button class="pri big" type="submit">Save store</button></form>',true);
+  $('ofF').addEventListener('submit',async e=>{e.preventDefault();if(ui.busy)return;
+    const code=(id?o.code:$('fCode').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,''));const pin=$('fPin').value.trim();
+    if(!code){toast('Enter a store code: letters and numbers, up to 5');return}
+    if(pin&&!/^\d{4,6}$/.test(pin)){toast('PIN must be 4 to 6 digits');return}
+    const row={name:$('fName').value.trim(),address:$('fAddr').value.trim(),city:$('fCity').value.trim(),state:$('fState').value.trim(),gstin:$('fGst').value.trim().toUpperCase(),phone:$('fPhone').value.trim(),manager_name:$('fMgr').value.trim(),
+      settings:{gst:Math.min(28,Math.max(0,+$('fTax').value||0)),svcPct:Math.min(20,Math.max(0,+$('fSvc').value||0)),fd:$('fFd').checked,indoor:Math.min(60,Math.max(0,parseInt($('fIn').value)||0)),terrace:Math.min(60,Math.max(0,parseInt($('fTer').value)||0))}};
+    ui.busy=true;ui.busySince=Date.now();try{let oid=id;
+      if(id)await q(sb.from('outlets').update(row).eq('id',id));
+      else{const r=await q(sb.from('outlets').insert({...row,code,client_id:O.client.id}).select().single());oid=r.id}
+      if(pin)await q(sb.rpc('set_manager_pin',{p_outlet:oid,p_pin:pin}));
+      await ownerLoad();closeModal();renderOutlets();toast('Store '+code+' saved')
+    }catch(err){toast(/duplicate|unique/i.test(errMsg(err))?'That store code is already used':errMsg(err))}finally{ui.busy=false}});
+}
+function renderOMenu(){
+  const s=ui.m.trim().toLowerCase();const all=O.menu.map(m=>({id:m.id,name:m.name,cat:m.cat,p:+m.price,veg:m.veg,art:m.art,a:m.color,on:m.on_sale}));
+  const list=all.filter(x=>!s||(x.name+' '+x.cat).toLowerCase().includes(s));
+  if(!O.menu.length){$('menuBody').innerHTML='<div class="box"><h3>The menu is empty</h3><p>Start from the Karak Chaa menu board (40 items), or add items one by one.</p><div class="btns"><button class="pri" data-act="seedMenu">Load the Karak Chaa menu</button><button data-act="newItem">Add item</button></div></div>';return}
+  $('menuBody').innerHTML=cats(list).map(c=>'<div class="mcat"><h3>'+esc(c)+'</h3><span class="sm mut">'+list.filter(x=>x.cat===c).length+' items</span></div><div class="mlist">'+list.filter(x=>x.cat===c).map(x=>'<div class="mrow'+(x.on?'':' off')+'"><div class="pic" style="background:'+tint(x.cat,all)+'">'+pic(x)+'</div><div><div class="nm"><span class="dot '+(x.veg?'v':'n')+'"></span>'+esc(x.name)+'</div><b class="pr">'+inr(x.p)+'</b></div><div class="ma"><label><input type="checkbox" data-act="onSale" data-id="'+esc(x.id)+'" '+(x.on?'checked':'')+'> On sale</label><button data-act="editItem" data-id="'+esc(x.id)+'">Edit</button></div></div>').join('')+'</div>').join('')||'<div class="empty">No items match.</div>';
+}
+const menuRow=(x,sort)=>({client_id:O.client.id,id:x.id,name:x.name,cat:x.cat,price:x.p,veg:x.veg,art:x.art,color:okCol(x.a),on_sale:x.on,deleted:!!x.del,sort:sort??0,updated_at:new Date().toISOString()});
+function itemForm(id){const m=id?O.menu.find(x=>x.id===id):null;const x=m?{name:m.name,cat:m.cat,p:+m.price,veg:m.veg,art:m.art,a:m.color,on:m.on_sale}:{name:'',cat:cats(O.menu)[0]||'',p:'',veg:true,art:'cup',a:'#c98b55',on:true};
+  openModal('<div class="sh"><h2>'+(id?'Edit item':'Add item')+'</h2><button data-act="close">Close</button></div><form id="itF"><div class="fld"><label for="iN">Item name</label><input id="iN" required maxlength="50" value="'+esc(x.name)+'"></div>'+
+  '<div class="two"><div class="fld"><label for="iC">Category</label><input id="iC" required maxlength="30" list="catList" value="'+esc(x.cat)+'"><datalist id="catList">'+cats(O.menu).map(c=>'<option value="'+esc(c)+'">').join('')+'</datalist></div><div class="fld"><label for="iP">Price (₹, before GST)</label><input id="iP" type="number" min="0" step="1" required value="'+esc(x.p)+'"></div></div>'+
+  '<div class="two"><div class="fld"><label for="iV">Type</label><select id="iV"><option value="1"'+(x.veg?' selected':'')+'>Veg</option><option value="0"'+(x.veg?'':' selected')+'>Non-veg</option></select></div><div class="fld"><label for="iA">Picture</label><select id="iA">'+Object.entries(ARTS).map(([k,v])=>'<option value="'+k+'"'+(x.art===k?' selected':'')+'>'+v+'</option>').join('')+'</select></div></div>'+
+  '<div class="two" style="align-items:end"><div class="fld"><label for="iCol">Filling / drink colour</label><input id="iCol" type="color" value="'+okCol(x.a)+'"></div><div class="prev" id="iPrev"></div></div>'+
+  '<label class="chk"><input type="checkbox" id="iOn" '+(x.on?'checked':'')+'> On sale</label>'+
+  '<div class="acts2"><button class="pri big" type="submit">Save item</button>'+(id?'<button type="button" class="dng big" data-act="delItem" data-id="'+esc(id)+'">Delete item</button>':'')+'</div></form>',true);
+  const prev=()=>{$('iPrev').innerHTML='<div class="pic" style="background:'+tint($('iC').value,O.menu)+'">'+pic({art:$('iA').value,a:$('iCol').value})+'</div>'};prev();
+  ['iA','iCol','iC'].forEach(k=>$(k).addEventListener('input',prev));
+  $('itF').addEventListener('submit',async e=>{e.preventDefault();if(ui.busy)return;
+    const v={id:id||('i'+Date.now().toString(36)+Math.random().toString(36).slice(2,5)),name:$('iN').value.trim(),cat:$('iC').value.trim()||'Other',p:Math.max(0,r2(+$('iP').value||0)),veg:$('iV').value==='1',art:$('iA').value,a:okCol($('iCol').value),on:$('iOn').checked};
+    if(!v.name){toast('Enter a name');return}
+    ui.busy=true;ui.busySince=Date.now();try{await q(sb.from('menu_items').upsert(menuRow(v,m?m.sort:O.menu.length)));await ownerMenuLoad();closeModal();renderOMenu();toast('Saved '+v.name)}catch(err){toast(errMsg(err))}finally{ui.busy=false}});
+}
+function cleanMenu(arr){if(!Array.isArray(arr))throw 0;const seen=new Set();return arr.filter(x=>x&&typeof x.name==='string'&&isFinite(+(x.p??x.price))).map((x,i)=>{let id=String(x.id||'m'+i).replace(/[^\w-]/g,'').slice(0,20)||'m'+i;while(seen.has(id))id+='x';seen.add(id);return{id,name:x.name.slice(0,50),cat:String(x.cat||'Other').slice(0,30),p:Math.max(0,r2(+(x.p??x.price))),veg:x.veg!==false,art:ARTS[x.art]?x.art:'roll',a:okCol(x.a||x.color),on:(x.on??x.on_sale)!==false}})}
+
+function repInit(){if(!$('rFrom').value){$('rFrom').value=today();$('rTo').value=today()}
+  $('rOutlet').innerHTML='<option value="">All stores</option>'+O.outlets.map(o=>'<option value="'+o.id+'">'+esc(o.code)+' · '+esc(o.name)+'</option>').join('')}
+async function renderORep(){
+  const from=$('rFrom').value||today(),to=$('rTo').value||from,oid=$('rOutlet').value||null;
+  $('repBody').innerHTML='<div class="empty">Loading…</div>';
+  try{
+    let bq=sb.from('orders').select('id,inv,billed_at,day,outlet_id,mode,order_type,table_ref,token,pay,total,status,cancel_reason').gte('day',from).lte('day',to).order('billed_at',{ascending:false}).limit(300);
+    if(oid)bq=bq.eq('outlet_id',oid);
+    const [r,bills]=await Promise.all([q(sb.rpc('report_summary',{p_from:from,p_to:to,p_outlet:oid})),q(bq)]);
+    O.rep=r;O.bills=bills||[];
+    const bars=(obj,fmt)=>{const e=Object.entries(obj||{});const mx=Math.max(1,...e.map(x=>+x[1]));return e.map(([k,v])=>'<div class="hb"><span>'+esc(k)+'</span><i style="width:'+(v/mx*100)+'%"></i><b>'+(fmt?fmt(v):inr(v))+'</b></div>').join('')||'<p class="mut">No sales.</p>'};
+    const outl=(r.by_outlet||[]),mxo=Math.max(1,...outl.map(x=>+x.net)),top=r.top_items||[],mxi=Math.max(1,...top.map(x=>+x.amt)),days=r.by_day||[],mxd=Math.max(1,...days.map(x=>+x.net));
+    $('repBody').innerHTML='<div class="kpis"><div class="kpi main"><span class="lbl">Net sales</span><b>'+inr(r.net)+'</b></div><div class="kpi"><span class="lbl">Bills</span><b>'+r.bills+'</b></div><div class="kpi"><span class="lbl">Average bill</span><b>'+inr(r.bills?r.net/r.bills:0)+'</b></div><div class="kpi"><span class="lbl">GST collected</span><b>'+inr(r.gst,2)+'</b></div><div class="kpi"><span class="lbl">Discounts</span><b>'+inr(r.disc)+'</b></div><div class="kpi"><span class="lbl">Cancelled</span><b>'+r.cancelled+' · '+inr(r.cancelled_amt)+'</b></div></div>'+
+    '<div class="cols">'+(oid?'':'<div class="box"><h3>By store</h3>'+(outl.map(x=>'<div class="hb"><span>'+esc(x.code)+' · '+esc(x.city||x.name)+'</span><i style="width:'+(x.net/mxo*100)+'%"></i><b>'+inr(x.net)+' · '+x.bills+'</b></div>').join('')||'<p class="mut">No stores.</p>')+'</div>')+
+    '<div class="box"><h3>Payment split</h3>'+bars(r.by_pay)+(days.length>1?'<h3 style="margin-top:16px">By day</h3>'+days.map(x=>'<div class="hb"><span>'+esc(String(x.day).split('-').reverse().join('/'))+'</span><i style="width:'+(x.net/mxd*100)+'%"></i><b>'+inr(x.net)+'</b></div>').join(''):'')+'</div>'+
+    '<div class="box"><h3>Top items</h3>'+(top.map(x=>'<div class="hb"><span>'+esc(x.name)+'</span><i style="width:'+(x.amt/mxi*100)+'%"></i><b>'+(+x.qty)+' · '+inr(x.amt)+'</b></div>').join('')||'<p class="mut">No sales.</p>')+'</div></div>'+
+    '<div class="box"><h3>Bills'+(O.bills.length>=300?' (latest 300 — export CSV for all)':' ('+O.bills.length+')')+'</h3>'+(O.bills.length?'<div class="scroll"><table class="bills"><thead><tr><th>Bill no</th><th>Store</th><th>Date</th><th>Order</th><th>Payment</th><th class="r">Amount</th><th>Status</th><th></th></tr></thead><tbody>'+O.bills.map(b=>'<tr class="'+(b.status==='cancelled'?'x':'')+'"><td>'+esc(b.inv)+'</td><td>'+esc(outletById(b.outlet_id).code||'')+'</td><td>'+dmy(b.billed_at)+' '+hm(b.billed_at)+'</td><td>'+(b.mode==='Table'?esc(b.table_ref):'Token '+esc(b.token)+' · '+esc(b.order_type))+'</td><td>'+esc(b.pay)+'</td><td class="r amt">'+inr(b.total)+'</td><td><span class="st'+(b.status==='cancelled'?' c':'')+'" title="'+esc(b.cancel_reason||'')+'">'+(b.status==='cancelled'?'Cancelled':'Paid')+'</span></td><td>'+(b.status==='paid'?'<button class="dng" data-act="oCancel" data-id="'+b.id+'" data-inv="'+esc(b.inv)+'">Cancel</button>':'')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="mut">No bills in this period.</p>')+'</div>';
+  }catch(e){$('repBody').innerHTML='<div class="empty">Could not load: '+esc(errMsg(e))+'<br><button class="pri" data-act="runRep" style="margin-top:10px">Try again</button></div>'}
+}
+async function renderSupport(){
+  const sel=$('supStore'),cur=sel.value;sel.innerHTML='<option value="">All stores</option>'+O.outlets.map(o=>'<option value="'+o.id+'"'+(o.id===cur?' selected':'')+'>'+esc(o.code)+' · '+esc(o.name)+'</option>').join('');
+  const lv=$('supLevel').value,so=sel.value;$('supBody').innerHTML='<div class="empty">Loading…</div>';
+  try{await ownerLoad();
+    let lq=sb.from('app_logs').select('*').gte('occurred_at',new Date(Date.now()-7*864e5).toISOString()).order('occurred_at',{ascending:false}).limit(300);
+    if(lv)lq=lq.eq('level',lv);if(so)lq=lq.eq('outlet_id',so);
+    O.logs=(await q(lq))||[];
+    const devs=O.devices.filter(d=>!so||d.outlet_id===so);const devName=id=>{const d=O.devices.find(x=>x.id===id);return d?d.name:''};
+    $('supBody').innerHTML='<div class="box" style="margin-bottom:18px"><h3>Devices ('+devs.length+')</h3>'+(devs.length?'<div class="scroll"><table class="bills"><thead><tr><th>Store</th><th>Device</th><th>Status</th><th>Version</th><th class="r">Waiting</th><th class="r">Rejected</th><th>Last problem</th></tr></thead><tbody>'+devs.map(d=>{const h=devStatus(d);return'<tr><td>'+esc(outletById(d.outlet_id).code||'')+'</td><td>'+esc(d.name)+'</td><td><span class="st '+h.cls+'">'+esc(h.t)+'</span></td><td>'+esc(d.app_version||'—')+'</td><td class="r">'+(d.pending||0)+'</td><td class="r">'+(d.failed||0)+'</td><td style="white-space:normal;min-width:16em">'+(d.last_error?esc(d.last_error)+' <span class="sm mut">· '+ago(d.last_error_at)+'</span>':'<span class="mut">None</span>')+'</td></tr>'}).join('')+'</tbody></table></div>':'<p class="mut">No devices registered.</p>')+'</div>'+
+    '<div class="box"><h3>Problem log, last 7 days ('+O.logs.length+')</h3>'+(O.logs.length?'<div class="scroll"><table class="bills"><thead><tr><th>Time</th><th>Store</th><th>From</th><th>Type</th><th>Level</th><th>Message</th><th></th></tr></thead><tbody>'+O.logs.map((l,i)=>'<tr><td>'+dmy(l.occurred_at)+' '+hm(l.occurred_at)+'</td><td>'+esc(outletById(l.outlet_id).code||'—')+'</td><td>'+esc(l.source==='device'?(devName(l.device_id)||'Device'):l.source==='server'?'Server':'Admin panel')+'</td><td>'+esc(l.kind)+'</td><td><span class="st '+(l.level==='error'?'c':l.level==='warn'?'w':'')+'">'+esc(l.level)+'</span></td><td style="white-space:normal;min-width:18em">'+esc(l.message)+(l.detail&&l.detail.n>1?' <b>×'+esc(l.detail.n)+'</b>':'')+'</td><td><button data-act="logDetail" data-i="'+i+'">Details</button></td></tr>').join('')+'</tbody></table></div>':'<p class="mut">No problems logged in the last 7 days.</p>')+'</div>';
+  }catch(e){$('supBody').innerHTML='<div class="empty">Could not load: '+esc(errMsg(e))+'<br><button class="pri" data-act="supRefresh" style="margin-top:10px">Try again</button></div>'}
+}
+function fillOset(){const s=CSo();$('oName').value=O.client.name||'';$('oFooter').value=s.footer;$('oDisc').value=s.discMax;$('oCancel').checked=!!s.mgrCancel;$('oEmail').textContent='Signed in as '+(O.user&&O.user.email||'')}
+
+/* ================= login ================= */
+function renderLogin(){
+  const t=S.ltab||'outlet';$('tabOwner').setAttribute('aria-selected',t==='owner');$('tabOutlet').setAttribute('aria-selected',t==='outlet');
+  $('lNet').textContent=(sb?'':'Cannot reach the server right now. ')+(navigator.onLine?'':'You are offline. ')+'Version '+VERSION+(ENV==='test'?' · TEST':'')+' · powered by synckin.ai';
+  let h='';
+  if(t==='owner'){
+    if(!sb)h='<p>The admin console needs an internet connection. Check the connection and reload.</p>';
+    else if(O.user)h='<div class="lbox"><div class="oname"><span class="sm mut">Signed in as</span><b>'+esc(O.user.email)+'</b></div><button class="pri big" data-act="ownerGo">Open admin console</button><button class="big" data-act="ownerOut">Sign out</button></div>';
+    else h='<form class="lbox" id="ownF"><div class="fld"><label for="lEmail">Email</label><input id="lEmail" type="email" required autocomplete="username"></div><div class="fld"><label for="lPass">Password</label><input id="lPass" type="password" required autocomplete="current-password"></div><button class="pri big" type="submit">Log in</button><p class="sm mut">Admin accounts are created by Spice Route.</p></form>';
+  }else if(!S.device){
+    h='<form class="lbox" id="pairF"><p style="margin:0"><b>Register this device</b><br><span class="sm mut">The admin gets a pairing code from Stores → Register device.</span></p><div class="fld"><label for="lCode">Pairing code</label><input id="lCode" required maxlength="8" autocomplete="off" style="text-transform:uppercase;font:700 22px Outfit,sans-serif;letter-spacing:.2em;text-align:center"></div><div class="fld"><label for="lDev">Name for this device</label><input id="lDev" maxlength="30" value="Counter device"></div><button class="pri big" type="submit">Register device</button></form>';
+  }else{
+    const o=S.cache.outlet;
+    h='<form class="lbox" id="pinF2"><div class="oname"><span class="sm mut">'+esc((S.cache.client&&S.cache.client.name)||'Store')+'</span><b>'+esc(o?o.code+' · '+o.name:S.device.code)+'</b></div><div class="fld"><label for="lPin">Manager PIN</label><input id="lPin" class="pinI" type="password" inputmode="numeric" maxlength="6" required autocomplete="off"></div><button class="pri big" type="submit">Open store</button></form><div style="text-align:center;margin-top:8px"><button class="linkb" data-act="unpair">Remove this device’s registration</button></div>';
+  }
+  $('lBody').innerHTML=h;
+  const f=$('lBody').querySelector('input');if(f)setTimeout(()=>{try{f.focus()}catch(e){}},50);
+}
+async function ownerLogin(email,pass){if(ui.busy)return;ui.busy=true;ui.busySince=Date.now();
+  try{const {data,error}=await tq(sb.auth.signInWithPassword({email,password:pass}));if(error)throw error;O.user=data.user;await enterOwner()}
+  catch(e){if(/invalid/i.test(errMsg(e)))toast('Wrong email or password');else{log(isNet(e)?'warn':'error',isNet(e)?'network':'auth','Admin login failed: '+errMsg(e));toast(isNet(e)?'Cannot reach the server. Check the internet and try again.':errMsg(e))}}finally{ui.busy=false}}
+async function enterOwner(){try{await ownerLoad();ui.role='owner';ui.view='dash';render()}catch(e){log(isNet(e)?'warn':'error',isNet(e)?'network':'app','Could not open the admin panel: '+errMsg(e));toast('Could not open the admin panel: '+errMsg(e))}}
+async function pair(code,name){if(ui.busy)return;if(!sb){toast('Connect to the internet to register this device');return}ui.busy=true;ui.busySince=Date.now();
+  try{const r=await q(sb.rpc('pair_device',{p_code:code.trim().toUpperCase(),p_name:name}));
+    S.device={token:r.token,id:r.device_id,outlet_id:r.outlet_id,code:r.code};S.pinHash=null;S.orders=[];S.tables=[];S.cart={};S.lastSync=0;S.syncErr='';save();
+    await sync(true);renderLogin();toast('Device registered to '+r.code)}
+  catch(e){log(isNet(e)?'warn':'error',isNet(e)?'network':'auth','Device registration failed: '+errMsg(e));toast(isNet(e)?'Cannot reach the server. Check the internet and try again.':errMsg(e))}finally{ui.busy=false}}
+async function outletLogin(pin){if(ui.busy)return;ui.busy=true;ui.busySince=Date.now();
+  try{let ok=false,checked=false;const h=await hashPin(pin,S.device.token);
+    if(sb&&navigator.onLine){try{const {data,error}=await tq(sb.rpc('device_check_pin',{p_token:S.device.token,p_pin:pin}),10000);
+        if(error){if(/not registered|deactivated/i.test(errMsg(error))){deviceRevoked();return}throw error}
+        ok=!!data;checked=true;if(ok){S.pinHash=h;save()}}
+      catch(e){log('warn','network','PIN check could not reach the server, used offline check: '+errMsg(e))}}
+    if(!checked)ok=!!S.pinHash&&S.pinHash===h;
+    if(!ok){toast(S.pinHash||checked?'Wrong PIN':'The first login on this device needs internet');$('lPin').value='';return}
+    ui.role='outlet';ui.mgr=(S.cache.outlet&&S.cache.outlet.manager_name)||'Manager';ui.view='qsr';if(!S.tables.length)buildTables();render();sync(false);
+  }catch(e){log('error','app','Store login failed: '+errMsg(e));toast('Login failed: '+errMsg(e))}
+  finally{ui.busy=false}}
+
+/* ================= shared modals ================= */
+let lastFocus=null;
+function openModal(h,narrow){lastFocus=document.activeElement;$('sheet').className='sheet'+(narrow?' nar':'');$('sheet').innerHTML=h;$('modal').hidden=false;const f=$('sheet').querySelector('input:not([disabled]),select,button.pri,button');if(f)f.focus()}
+function closeModal(){$('modal').hidden=true;$('sheet').innerHTML='';ui.menuOpen=false;if(lastFocus&&lastFocus.focus)try{lastFocus.focus()}catch(e){}}
+function confirmBox(title,msg,okLabel,cb){openModal('<div class="sh"><h2>'+esc(title)+'</h2><button data-act="close">Close</button></div><p>'+esc(msg)+'</p><div class="acts2"><button class="dng big" id="cfOk">'+esc(okLabel)+'</button><button class="big" data-act="close">Keep it</button></div>',true);$('cfOk').addEventListener('click',()=>{closeModal();cb()})}
+function reasonBox(title,cb){openModal('<div class="sh"><h2>'+esc(title)+'</h2><button data-act="close">Close</button></div><form id="rsF"><div class="fld"><label for="rsS">Reason</label><select id="rsS"><option>Customer changed mind</option><option>Wrong item billed</option><option>Duplicate bill</option><option>Payment failed</option><option value="">Other…</option></select></div><div class="fld"><input id="rsI" placeholder="Other reason" maxlength="60" aria-label="Other reason"></div><button class="dng big" type="submit">Cancel bill</button></form>',true);
+  $('rsF').addEventListener('submit',e=>{e.preventDefault();const r=$('rsS').value||$('rsI').value.trim();if(!r){toast('Give a reason');return}closeModal();cb(r)})}
+function askPin(title,cb){openModal('<div class="sh"><h2>'+esc(title)+'</h2><button data-act="close">Close</button></div><form id="apF"><div class="fld"><label for="apI">Manager PIN</label><input id="apI" class="pinI" type="password" inputmode="numeric" maxlength="6" required autocomplete="off"></div><button class="pri big" type="submit">Continue</button></form>',true);
+  $('apF').addEventListener('submit',async e=>{e.preventDefault();const h=await hashPin($('apI').value,S.device.token);if(S.pinHash&&h===S.pinHash){closeModal();cb()}else{toast('Wrong PIN');$('apI').value=''}})}
+function bookingForm(tid,bid){
+  const b=bid?S.bookings.find(x=>x.id===bid):null;
+  const free=S.tables.filter(t=>t.status==='free'||t.id===tid);
+  openModal('<div class="sh"><h2>'+(b?'Assign table · '+esc(b.name):'New booking')+'</h2><button data-act="close">Close</button></div><form id="bkF">'+
+   (b?'':'<div class="fld"><label for="bN">Guest name</label><input id="bN" required maxlength="40"></div><div class="two"><div class="fld"><label for="bP">Phone</label><input id="bP" inputmode="tel" maxlength="15"></div><div class="fld"><label for="bX">Guests</label><input id="bX" type="number" min="1" value="2"></div></div><div class="fld"><label for="bT">Time</label><input id="bT" type="time" value="20:00" required></div>')+
+   '<div class="fld"><label for="bTb">Table</label><select id="bTb"><option value="">Assign later</option>'+free.map(t=>'<option value="'+t.id+'" '+(t.id===tid?'selected':'')+'>'+t.id+' · '+esc(t.sec)+'</option>').join('')+'</select></div><button class="pri big" type="submit">Save booking</button></form>',true);
+  $('bkF').addEventListener('submit',e=>{e.preventDefault();
+    const tb=$('bTb').value;let bk=b;
+    if(!bk){bk={id:'B'+S.seq.bk++,name:$('bN').value.trim()||'Guest',phone:$('bP').value.trim(),time:$('bT').value,pax:+$('bX').value||2,table:'',status:'reserved',day:today()};S.bookings.push(bk)}
+    if(tb){const t=S.tables.find(x=>x.id===tb);bk.table=tb;t.status='reserved';t.bk=bk.id}
+    closeModal();save();renderFD();toast('Booking saved for '+bk.name)});
+}
+function menuSheet(){const t=S.tables.find(x=>x.id===ui.sel);ui.menuOpen=true;
+  openModal('<div class="sh"><h2>Add to '+t.id+'</h2><button class="pri" data-act="close" id="mDone">Done</button></div><div class="bar"><input id="fSearch" type="search" placeholder="Search menu" aria-label="Search menu" value="'+esc(ui.f.s)+'"></div><div class="chips" id="fChips"></div><div class="grid" id="fMenu"></div>');
+  $('fSearch').addEventListener('input',e=>{ui.f.s=e.target.value;$('fMenu').innerHTML=menu('f',t.draft)});
+  renderMenuSheet()}
+function renderMenuSheet(){const t=S.tables.find(x=>x.id===ui.sel);$('fChips').innerHTML=chips('f');$('fMenu').innerHTML=menu('f',t.draft);const n=cnt(t.draft);$('mDone').textContent=n?'Done · '+n+' to send':'Done'}
+
+/* ================= render ================= */
+const NAV={outlet:()=>[['qsr','Counter']].concat(OS().fd?[['fd','Tables']]:[]).concat([['today','Today']]),owner:()=>[['dash','Dashboard'],['outlets','Stores'],['omenu','Menu'],['orep','Reports'],['support','Support'],['oset','Settings']]};
+const VIEWS=['qsr','fd','today','dash','outlets','omenu','orep','support','oset'];
+function renderHeader(){
+  if(!ui.role)return;
+  const o=S.cache.outlet;
+  $('hChip').innerHTML=ui.role==='owner'?'Admin · <b>'+esc(O.client&&O.client.name||'')+'</b>':'<b>'+esc(o?o.code:'')+'</b> · '+esc(o?o.name:'');
+  $('hNav').innerHTML=NAV[ui.role]().map(([v,l])=>'<button data-act="view" data-v="'+v+'" aria-pressed="'+(ui.view===v)+'">'+l+'</button>').join('');
+  if(ui.role==='outlet'){const d=today(),p=S.orders.filter(x=>x.day===d&&x.st==='paid');
+    $('hRight').innerHTML='<span class="sync" id="syncChip"></span><div><b>'+inr(p.reduce((s,x)=>s+x.c.tot,0))+'</b>'+p.length+' bills today</div><div><b>'+esc(ui.mgr)+'</b>Manager</div><button class="out" data-act="logout">Log out</button>';renderSync()}
+  else $('hRight').innerHTML='<div><b>'+esc(O.user&&O.user.email||'')+'</b>Admin</div><button class="out" data-act="logout">Log out</button>';
+}
+function renderView(){
+  ({qsr:renderQSR,fd:renderFD,today:renderToday,dash:renderDash,outlets:renderOutlets,omenu:async()=>{if(!O.menu.length)try{await ownerMenuLoad()}catch(e){toast(errMsg(e))}renderOMenu()},orep:()=>{repInit();renderORep()},support:renderSupport,oset:fillOset})[ui.view]();
+}
+function render(){
+  const inApp=!!ui.role;$('login').hidden=inApp;$('hdr').hidden=!inApp;
+  if(ui.role==='outlet'&&ui.view==='fd'&&!OS().fd)ui.view='qsr';
+  VIEWS.forEach(v=>{$('v-'+v).hidden=!inApp||ui.view!==v});
+  document.body.classList.toggle('qm',ui.view==='qsr'&&inApp);
+  if(!(ui.view==='qsr'&&inApp))$('mbar').classList.remove('on');
+  renderBanners();
+  if(!inApp){renderLogin();return}
+  renderHeader();renderView();
+}
+
+/* ================= events ================= */
+$('qSearch').addEventListener('input',e=>{ui.q.s=e.target.value;$('qMenu').innerHTML=menu('q',S.cart)});
+$('mSearch').addEventListener('input',e=>{ui.m=e.target.value;renderOMenu()});
+document.addEventListener('input',e=>{const id=e.target.id;
+  if(id==='cust')ui.cust=e.target.value;
+  if(id==='qdV'||id==='qdT'){const ls=lines(S.cart),sub=ls.reduce((a,l)=>a+l.p*l.q,0);const want={t:$('qdT').value,v:Math.max(0,+$('qdV').value||0)};ui.qd=clampDisc(want,sub);if(ui.qd.v<want.v){toast('Discount limited to '+CS().discMax+'%');$('qdV').value=ui.qd.v}const c=calc(ls,{disc:ui.qd});const tot=$('cart').querySelector('.tot');if(tot)tot.outerHTML=totHTML(c);$('mbarT').textContent=cnt(S.cart)+' items · '+inr(c.tot)}
+  if(id==='tdV'||id==='tdT'){const t=S.tables.find(x=>x.id===ui.sel);if(!t)return;const ls=lines(merge(t.rounds)),sub=ls.reduce((a,l)=>a+l.p*l.q,0);const want={t:$('tdT').value,v:Math.max(0,+$('tdV').value||0)};ui.td=clampDisc(want,sub);if(ui.td.v<want.v){toast('Discount limited to '+CS().discMax+'%');$('tdV').value=ui.td.v}const tot=$('tp').querySelector('.tot');if(tot)tot.outerHTML=totHTML(calc(ls,{svc:ui.svc,disc:ui.td}))}
+});
+document.addEventListener('change',async e=>{const id=e.target.id;
+  if(id==='svc'){ui.svc=e.target.checked;renderTP()}
+  if(id==='qdT'||id==='tdT')e.target.dispatchEvent(new Event('input',{bubbles:true}));
+  if(e.target.dataset.act==='onSale'){const m=O.menu.find(x=>x.id===e.target.dataset.id);if(!m)return;try{await q(sb.from('menu_items').update({on_sale:e.target.checked,updated_at:new Date().toISOString()}).eq('client_id',O.client.id).eq('id',m.id));m.on_sale=e.target.checked;renderOMenu()}catch(err){toast(errMsg(err));e.target.checked=!e.target.checked}}
+  if(id==='impMenuF'){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=async()=>{try{const data=JSON.parse(r.result);const m=cleanMenu(Array.isArray(data)?data:data.menu);if(!m.length)throw 0;
+      await q(sb.from('menu_items').update({deleted:true,on_sale:false}).eq('client_id',O.client.id));
+      await q(sb.from('menu_items').upsert(m.map((x,i)=>menuRow(x,i))));await ownerMenuLoad();renderOMenu();toast('Imported '+m.length+' items')}catch(err){toast('That file could not be imported')}e.target.value=''};r.readAsText(f)}
+});
+$('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('modal').hidden)closeModal();if(e.key==='Enter'&&e.target.id==='mbar')e.target.click()});
+document.addEventListener('submit',e=>{const id=e.target.id;
+  if(id==='ownF'){e.preventDefault();ownerLogin($('lEmail').value.trim(),$('lPass').value)}
+  if(id==='pairF'){e.preventDefault();pair($('lCode').value,$('lDev').value.trim())}
+  if(id==='pinF2'){e.preventDefault();outletLogin($('lPin').value.trim())}
+});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-act]');if(!b||b.disabled||b.tagName==='INPUT')return;
+  const a=b.dataset.act,tbl=S.tables.find(x=>x.id===ui.sel);
+  try{switch(a){
+  /* login */
+  case'ltab':S.ltab=b.dataset.t;save();renderLogin();break;
+  case'ownerGo':enterOwner();break;
+  case'ownerOut':await sb.auth.signOut();O.user=null;renderLogin();break;
+  case'unpair':{const p=pendingCount();if(p){toast(p+' bills are not synced yet. Connect to the internet and sync first.');break}
+    confirmBox('Remove this device’s registration?','You will need a new pairing code from the admin to use this device again. Local bill history on this device is cleared.','Remove',()=>{S=Object.assign(defaults(),{ltab:'outlet'});rebuild();save();render()});break}
+  case'logout':if(ui.role==='owner'){ui.role=null;ui.view=null;render()}else{ui.role=null;ui.view=null;ui.mgr='';closeModal();render()}break;
+  case'view':ui.view=b.dataset.v;render();break;
+  /* store */
+  case'cat':ui[b.dataset.scope].cat=b.dataset.c;if(b.dataset.scope==='q')renderQSR();else renderMenuSheet();break;
+  case'inc':case'dec':{const m=b.dataset.scope==='q'?S.cart:tbl.draft,id=b.dataset.id;m[id]=(m[id]||0)+(a==='inc'?1:-1);if(m[id]<=0)delete m[id];save();
+    if(b.dataset.scope==='q')renderQSR();else{renderTP();if(ui.menuOpen)renderMenuSheet()}break}
+  case'opt':S[b.dataset.k]=b.dataset.v;save();renderQSR();break;
+  case'clearCart':S.cart={};ui.qd={t:'%',v:0};save();renderQSR();break;
+  case'toCart':$('cart').scrollIntoView({behavior:'smooth'});break;
+  case'place':{const ls=lines(S.cart);if(!ls.length)break;roll();const o={inv:invNo(),token:S.seq.token++,kot:nextKot(),t:Date.now(),day:today(),mode:'Counter',type:S.qType,cust:ui.cust.trim(),pay:S.qPay,lines:ls,c:calc(ls,{disc:ui.qd}),st:'paid',by:ui.mgr,sy:0};
+    S.orders.unshift(o);S.cart={};ui.cust='';ui.qd={t:'%',v:0};save();renderHeader();renderQSR();printCounter(o);sync(false);break}
+  case'reprint':{const o=S.orders.find(x=>x.inv===b.dataset.inv);if(o)showTickets('Reprint · '+o.inv,billTk(o,'DUPLICATE · TAX INVOICE'));break}
+  case'cancelBill':{const inv=b.dataset.inv;askPin('Cancel bill '+inv,()=>reasonBox('Why cancel '+inv+'?',r=>{const o=S.orders.find(x=>x.inv===inv);if(o){o.st='cancelled';o.reason=r;o.ct=Date.now();o.sy=0;save();renderHeader();renderToday();toast(inv+' cancelled');sync(false)}}));break}
+  case'syncNow':await sync(true);renderToday();break;
+  case'dayEnd':showTickets('Day-end report',dayEndTk(today()));break;
+  case'sel':ui.sel=b.dataset.id;ui.td={t:'%',v:0};ui.svc=false;renderFD();if(innerWidth<=900)$('tp').scrollIntoView({behavior:'smooth'});break;
+  case'seat':Object.assign(tbl,{status:'occupied',guests:+$('gN').value||1,waiter:$('gW').value.trim(),since:Date.now(),rounds:[],draft:{},bill:null,keepInv:null});save();renderFD();toast(tbl.id+' seated');break;
+  case'release':{const id=tbl.id,sec=tbl.sec;Object.assign(tbl,mkTable(id,sec));save();renderFD();break}
+  case'openMenu':menuSheet();break;
+  case'sendKot':{const r={kot:nextKot(),t:Date.now(),items:{...tbl.draft}};const n=tbl.rounds.length;tbl.rounds.push(r);tbl.draft={};tbl.status='running';save();renderFD();
+    showTickets('KOT for '+tbl.id,kotTk({kot:r.kot,lines:lines(r.items),meta:[['Table',tbl.id+' ('+tbl.sec+')']].concat(tbl.waiter?[['Waiter',tbl.waiter]]:[]).concat([['Guests',String(tbl.guests)],['Time',hm(r.t)],['Round',n?'RE-ORDER '+n:'FIRST ORDER']])}));break}
+  case'genBill':tbl.bill={inv:tbl.keepInv||invNo(),t:Date.now(),svc:ui.svc,disc:{...ui.td}};tbl.keepInv=null;tbl.status='pending';save();renderFD();showTickets('Bill for '+tbl.id,billTk(tableRec(tbl),'BILL'));break;
+  case'rebill':showTickets('Bill for '+tbl.id,billTk(tableRec(tbl),'DUPLICATE · BILL'));break;
+  case'reopen':tbl.keepInv=tbl.bill.inv;tbl.status='running';ui.td=tbl.bill.disc||{t:'%',v:0};ui.svc=!!tbl.bill.svc;tbl.bill=null;save();renderFD();toast(tbl.id+' reopened — same bill number will be used');break;
+  case'settle':{const rec=tableRec(tbl);const o={...rec,pay:b.dataset.p,t:Date.now(),day:today(),st:'paid',by:ui.mgr,sy:0};S.orders.unshift(o);
+    if(tbl.bk){const bk=S.bookings.find(x=>x.id===tbl.bk);if(bk)bk.status='done'}
+    const id=tbl.id,sec=tbl.sec;Object.assign(tbl,mkTable(id,sec));save();renderHeader();renderFD();toast(id+' settled · '+inr(o.c.tot)+' by '+o.pay);showTickets('Receipt · '+o.inv,billTk(o,'TAX INVOICE'));sync(false);break}
+  case'newBk':if(ui.role==='outlet')bookingForm(b.dataset.t||'');break;
+  case'assignBk':bookingForm('',b.dataset.id);break;
+  case'seatBk':{const bk=S.bookings.find(x=>x.id===b.dataset.id);if(!bk)break;const t=S.tables.find(x=>x.id===bk.table);if(!t)break;
+    Object.assign(t,{status:'occupied',guests:bk.pax,waiter:'',since:Date.now(),rounds:[],draft:{},bill:null,bk:bk.id});bk.status='seated';ui.sel=t.id;save();renderFD();toast(bk.name+' seated at '+t.id);break}
+  case'cancelBk':{const bk=S.bookings.find(x=>x.id===b.dataset.id);if(!bk)break;bk.status='cancelled';const t=S.tables.find(x=>x.bk===bk.id&&x.status==='reserved');if(t){t.status='free';t.bk=null}save();renderFD();toast('Booking cancelled');break}
+  /* admin */
+  case'refresh':await ownerLoad();renderDash();break;
+  case'goOutlets':ui.view='outlets';render();break;
+  case'newOutlet':outletForm(null);break;
+  case'editOutlet':outletForm(b.dataset.id);break;
+  case'pairCode':{const o=outletById(b.dataset.id);const code=await q(sb.rpc('new_pair_code',{p_outlet:o.id}));
+    openModal('<div class="sh"><h2>Register a device at '+esc(o.code)+'</h2><button data-act="close">Close</button></div><p>On the store device, open Spice Route POS → <b>Store</b> → enter this code:</p><div class="code">'+esc(code)+'</div><p class="sm mut">The code works once. Make a new one for each device.</p>',true);break}
+  case'devToggle':{const d=O.devices.find(x=>x.id===b.dataset.id);await q(sb.from('devices').update({active:!d.active}).eq('id',d.id));await ownerLoad();renderOutlets();toast(d.active?'Device deactivated — it can no longer bill':'Device activated');break}
+  case'outToggle':{const o=outletById(b.dataset.id);const go=async()=>{await q(sb.from('outlets').update({active:!o.active}).eq('id',o.id));await ownerLoad();renderOutlets();toast(o.code+(o.active?' deactivated':' activated'))};if(o.active)confirmBox('Deactivate '+o.code+'?','Its devices stop syncing and are logged out on their next sync. Past bills stay in reports.','Deactivate',()=>go().catch(err=>toast(errMsg(err))));else await go();break}
+  case'seedMenu':await q(sb.from('menu_items').upsert(DEF_MENU.map((x,i)=>menuRow(x,i))));await ownerMenuLoad();renderOMenu();toast('Loaded 40 items');break;
+  case'newItem':itemForm(null);break;
+  case'editItem':itemForm(b.dataset.id);break;
+  case'delItem':{const m=O.menu.find(x=>x.id===b.dataset.id);confirmBox('Delete '+m.name+'?','It disappears from every store’s menu. Past bills keep it.','Delete item',async()=>{try{await q(sb.from('menu_items').update({deleted:true,on_sale:false,updated_at:new Date().toISOString()}).eq('client_id',O.client.id).eq('id',m.id));await ownerMenuLoad();renderOMenu();toast('Item deleted')}catch(err){toast(errMsg(err))}});break}
+  case'expMenu':download('menu-'+(O.client.name||'menu').replace(/\W+/g,'-')+'.json',JSON.stringify(O.menu.map(m=>({id:m.id,name:m.name,cat:m.cat,p:+m.price,veg:m.veg,art:m.art,a:m.color,on:m.on_sale})),null,1),'application/json');break;
+  case'impMenu':$('impMenuF').click();break;
+  case'runRep':renderORep();break;
+  case'csvRep':{const from=$('rFrom').value||today(),to=$('rTo').value||from,oid=$('rOutlet').value||null;let bq=sb.from('orders').select('*').gte('day',from).lte('day',to).order('billed_at',{ascending:true}).limit(20000);if(oid)bq=bq.eq('outlet_id',oid);const rows=await q(bq);
+    download('bills-'+from+'-to-'+to+'.csv',toCSV([['Bill no','Store','Date','Time','Token','Mode','Type / table','Customer','Payment','Items','Subtotal','Discount','Service charge','CGST','SGST','Round off','Total','Status','Cancel reason']].concat(rows.map(o=>[o.inv,outletById(o.outlet_id).code||'',dmy(o.billed_at),hm(o.billed_at),o.token||'',o.mode,o.mode==='Table'?o.table_ref:o.order_type,o.customer||'',o.pay,(o.lines||[]).map(l=>l.q+' x '+l.n).join('; '),o.subtotal,o.discount,o.service,o.cgst,o.sgst,o.round_off,o.total,o.status,o.cancel_reason||'']))),'text/csv');break}
+  case'oCancel':{const id=b.dataset.id,inv=b.dataset.inv;reasonBox('Why cancel '+inv+'?',async r=>{try{await q(sb.from('orders').update({status:'cancelled',cancel_reason:r+' (owner)',cancelled_at:new Date().toISOString()}).eq('id',id));toast(inv+' cancelled');renderORep()}catch(err){toast(errMsg(err))}});break}
+  case'saveOset':{const s={footer:$('oFooter').value.trim(),discMax:Math.min(100,Math.max(0,+$('oDisc').value||0)),mgrCancel:$('oCancel').checked};const name=$('oName').value.trim()||'My business';
+    const r=await q(sb.from('clients').update({name,settings:s}).eq('id',O.client.id).select().single());O.client=r;renderHeader();toast('Settings saved. Devices pick them up on their next sync.');break}
+  case'changePass':{const p=$('oPass').value;if(p.length<8){toast('Use at least 8 characters');break}const {error}=await sb.auth.updateUser({password:p});if(error)throw error;$('oPass').value='';toast('Password changed');break}
+  /* shared */
+  case'close':closeModal();break;
+  case'copyDiag':copyDiag();break;
+  case'reloadApp':save();location.reload();break;
+  case'retryFailed':S.orders.forEach(o=>{delete o.bad});save();renderSync();await sync(true);if(ui.view==='today')renderToday();break;
+  case'dismissBanner':dismissed[b.dataset.id]=1;if(b.dataset.id==='crash')crashed=false;renderBanners();break;
+  case'supRefresh':renderSupport();break;
+  case'logDetail':{const l=O.logs[+b.dataset.i];if(l)openModal('<div class="sh"><h2>Problem details</h2><button data-act="close">Close</button></div><pre style="white-space:pre-wrap;font:12px/1.45 ui-monospace,monospace;background:var(--panel);padding:12px;border-radius:10px">'+esc(JSON.stringify(l,null,2))+'</pre>');break}
+  case'print':document.body.dataset.pm=b.dataset.pm;try{window.print()}catch(err){log('warn','print','Printing failed: '+errMsg(err));toast('Printing is blocked here — open the app in Chrome to print')}setTimeout(()=>delete document.body.dataset.pm,1000);break;
+  case'copyTk':try{navigator.clipboard.writeText(tkText(ui.tickets)).then(()=>toast('Tickets copied'),()=>toast('Copy was blocked'))}catch(err){toast('Copy was blocked')}break;
+  }}catch(err){log(isNet(err)?'warn':'error',isNet(err)?'network':'app','Action "'+a+'" failed: '+errMsg(err),{screen:ui.view});toast(isNet(err)?'Cannot reach the server. Check the internet and try again.':errMsg(err))}
+});
+
+if(ENV==='test'){$('envbar').hidden=false;document.title+=' (Test)'}
+/* ================= safety net ================= */
+function onCrash(kind,msg,detail){log('error',kind,msg,Object.assign({screen:ui.view||'login',role:ui.role||''},detail||{}));if(kind!=='network'){crashed=true;delete dismissed.crash;renderBanners()}}
+addEventListener('error',e=>{if(!e||!e.message||/ResizeObserver|^Script error/i.test(e.message))return;onCrash('app',e.message,{file:String(e.filename||'').split('/').pop(),line:e.lineno,col:e.colno,stack:String(e.error&&e.error.stack||'').slice(0,800)})});
+addEventListener('unhandledrejection',e=>{const r=e.reason;onCrash(isNet(r)?'network':'app',errMsg(r),{stack:String(r&&r.stack||'').slice(0,800)})});
+let beat=Date.now(),wasVisible=document.visibilityState==='visible';
+setInterval(()=>{const now=Date.now(),gap=now-beat-2000,vis=document.visibilityState==='visible';
+  if(gap>8000&&vis&&wasVisible)log('warn','hang','The app was unresponsive for about '+Math.round(gap/1000)+' s',{screen:ui.view});
+  beat=now;wasVisible=vis;
+  if(ui.busy&&ui.busySince&&now-ui.busySince>30000){ui.busy=false;log('warn','hang','An action took over 30 s and was released',{screen:ui.view});toast('That took too long. Please try again.')}
+  if(syncing&&now-syncStart>60000){syncing=false;log('warn','sync','Sync was stuck for over a minute and was reset');renderSync()}
+},2000);
+if(!sb)log('warn','network','Server library did not load (offline or blocked)');
+try{const n=prune();if(n)save()}catch(e){}
+try{if(lsKB()>3000)log('warn','storage','Data on this device is '+lsKB()+' KB, close to the browser limit');if(navigator.storage&&navigator.storage.estimate)navigator.storage.estimate().then(e=>{if(e.quota&&e.usage/e.quota>0.8)log('warn','storage','Device storage is '+Math.round(e.usage/e.quota*100)+'% full')}).catch(()=>{})}catch(e){}
+
+/* ================= start ================= */
+(async()=>{
+  if(sb){try{const {data}=await tq(sb.auth.getSession(),8000);O.user=data&&data.session?data.session.user:null}catch(e){log('warn','auth','Could not restore the admin login: '+errMsg(e))}}
+  render();
+  if(S.device)sync(false);
+})();
+setInterval(()=>{if(ui.role==='outlet'){renderHeader();if(ui.view==='fd'&&$('modal').hidden)renderFD()}},30000);
+try{if('serviceWorker' in navigator&&(location.hostname.endsWith('github.io')||location.hostname==='localhost')){navigator.serviceWorker.register('sw.js').catch(()=>{})}}catch(e){}
+}
+</script>
+</body>
+</html>
